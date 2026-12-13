@@ -623,7 +623,6 @@ function createCueView() {
   }
 
   function addWindowStrip(data, build, mid, spec, x1, center, sign, index, lift, color, colorAt) {
-    const along = 36;
     const across = 4;
     const grid = [];
     const count = spec.veneers.length;
@@ -631,14 +630,20 @@ function createCueView() {
     const thickness = spec.veneerAlong || 0.045;
     const xStart = spec.x0 + dir * index * thickness;
     const slotEnd = (index + 1) * thickness;
+    const xSlotEnd = spec.x0 + dir * slotEnd;
+    const positions = [];
+    const slotSteps = 8;
+    for (let i = 0; i <= slotSteps; i += 1) positions.push(xStart + (xSlotEnd - xStart) * (i / slotSteps));
+    const restSteps = Math.max(12, Math.round(Math.abs(x1 - xSlotEnd) / 0.12));
+    for (let i = 1; i <= restSteps; i += 1) positions.push(xSlotEnd + (x1 - xSlotEnd) * (i / restSteps));
+    const along = positions.length - 1;
     for (let i = 0; i <= along; i += 1) {
-      const t = i / along;
-      const x = xStart + (x1 - xStart) * t;
+      const x = positions[i];
       const side = windowSideHalf(spec, x);
       const bandInner = side + (count - 1 - index) * 0.055;
       const bandOuter = side + (count - index) * 0.055;
       const run = (x - spec.x0) * dir;
-      const inner = run < slotEnd ? Math.max(bandInner, windowTrimHalf(spec, x)) : bandInner;
+      const inner = run <= slotEnd + 1e-6 ? Math.max(bandInner, windowTrimHalf(spec, x)) : bandInner;
       const outer = bandOuter;
       const wr = (build.radiusAt(x) + lift) * INCH;
       const wx = (x - mid) * INCH;
