@@ -26,6 +26,12 @@ const JOINT_DIAMETER_IN = 0.842;
 const BUTT_INCHES = 29;
 
 const catalog = window.CUE_CATALOG;
+const MIN_SLEEVE_GAP_IN = 0.15;
+const MIN_SLEEVE_END_IN = 0.15;
+const MIN_INLAY_WIDTH_IN = 0.12;
+const MIN_INLAY_LENGTH_IN = 0.4;
+const VENEER_AROUND_IN = 0.035;
+const VENEER_ALONG_IN = 0.045;
 let state = loadState();
 let wrapRenderedFor = null;
 let buttCapRenderedFor = null;
@@ -79,12 +85,6 @@ const sleeveInlayWidthInput = document.getElementById("sleeve-inlay-width");
 const sleeveInlayWidthOut = document.getElementById("sleeve-inlay-width-out");
 const sleeveInlayLengthInput = document.getElementById("sleeve-inlay-length");
 const sleeveInlayLengthOut = document.getElementById("sleeve-inlay-length-out");
-const MIN_SLEEVE_GAP_IN = 0.15;
-const MIN_SLEEVE_END_IN = 0.15;
-const MIN_INLAY_WIDTH_IN = 0.12;
-const MIN_INLAY_LENGTH_IN = 0.4;
-const VENEER_AROUND_IN = 0.035;
-const VENEER_ALONG_IN = 0.045;
 
 init();
 
