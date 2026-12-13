@@ -868,7 +868,7 @@ function money(amount) {
 /* Shop estimate. Each chosen option adds its own price.
    Wrap color is skipped when there is no wrap.
    Point material and veneers are skipped when that section is plain.
-   A point is $50, on the forearm and on the butt sleeve. Each veneer is another $25 on that point. No veneers add nothing.
+   A point is $50, on the forearm and on the butt sleeve. A rectangular sleeve inlay is $100. Each veneer is another $25 on that point or inlay. No veneers add nothing.
    Butt sleeve veneers and point material are half the forearm price.
    The forearm and butt are one blank: $250 in hard maple, plus that wood's price for any other wood.
    Weight inside the included band does not add a charge. */
@@ -918,7 +918,7 @@ function lineItems(current, standardRings) {
   if (!sleeveCount) {
     items.push({ label: "Plain butt sleeve", amount: 0 });
   } else if (current.sleevePoints === "rectangles") {
-    items.push({ label: `Butt sleeve, ${sleeveCount} rectangular inlays`, amount: pointCharge(sleeveCount) });
+    items.push({ label: `Butt sleeve, ${sleeveCount} rectangular inlays`, amount: rectCharge(sleeveCount) });
     items.push({ label: `${pointMaterialLabel(inlay, current)} butt sleeve inlays, same as the forearm`, amount: inlay.price / 2 });
     items.push({ label: `Butt sleeve inlays, ${formatInches(current.sleeveInlayWidth)} in wide and ${formatInches(current.sleeveInlayLength)} in long`, amount: 0 });
     items.push({ label: "Butt sleeve inlays, centered on the sleeve", amount: 0 });
@@ -1097,7 +1097,7 @@ function choiceText(group, item, showPrice) {
     if (item.id === "epoxy") name = pointMaterialLabel(item, state);
   } else if (group === "sleevePoints") {
     const count = item.id === "none" ? 0 : (state.points === "none" ? 4 : find(catalog.points, state.points).count);
-    amount = pointCharge(count);
+    amount = item.id === "rectangles" ? rectCharge(count) : pointCharge(count);
   } else if (group === "veneers") {
     const forearm = find(catalog.points, state.points);
     amount = veneerCharge(forearm.count, Number(item.id), false) + veneerCharge(sleeveInlayCount(state), Number(item.id), true);
@@ -1292,6 +1292,10 @@ function optionButton(group, item, showPrice) {
 
 function pointCharge(count) {
   return count * catalog.pointEach;
+}
+
+function rectCharge(count) {
+  return count * catalog.rectEach;
 }
 
 function sleeveInlayCount(current) {
