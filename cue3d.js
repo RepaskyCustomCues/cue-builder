@@ -543,7 +543,8 @@ function createCueView() {
         const half0 = baseHalf + extra;
         if (rect) {
           const pad = extra === 0 ? 0 : (spec.layerPads ? spec.layerPads[layers.indexOf(layer)] : extra * 0.8);
-          addWedge(data, build, mid, spec.x0 - pad, spec.x1 + pad, center, half0, half0, layer.lift, layer.color, layer.colorAt);
+          const extraIn = extra === 0 ? 0 : (spec.veneers.length - layers.indexOf(layer)) * (spec.veneerAroundIn || 0.035);
+          addWedge(data, build, mid, spec.x0 - pad, spec.x1 + pad, center, half0, half0, layer.lift, layer.color, layer.colorAt, (spec.widthIn || 0.32) + extraIn * 2);
         } else {
           const xEnd = extra === 0 ? spec.x1 : spec.layerEnds[layers.indexOf(layer)];
           addWedge(data, build, mid, spec.x0, xEnd, center, half0, 0, layer.lift, layer.color, layer.colorAt);
@@ -552,7 +553,7 @@ function createCueView() {
     }
   }
 
-  function addWedge(data, build, mid, x0, x1, center, half0, half1, lift, color, colorAt) {
+  function addWedge(data, build, mid, x0, x1, center, half0, half1, lift, color, colorAt, widthIn) {
     const along = 28;
     const across = 6;
     const grid = [];
@@ -562,7 +563,9 @@ function createCueView() {
       const x = x0 + (x1 - x0) * t;
       const wr = (build.radiusAt(x) + lift) * INCH;
       const wx = (x - mid) * INCH;
-      const half = half0 + (half1 - half0) * t;
+      const half = widthIn != null
+        ? (widthIn / 2) / Math.max(build.radiusAt(x), 0.05)
+        : half0 + (half1 - half0) * t;
       for (let j = 0; j <= across; j += 1) {
         const angle = center + (j / across - 0.5) * 2 * half;
         const cos = Math.cos(angle);

@@ -4,7 +4,7 @@
    cueLayout() places the parts in real inches. */
 
 const STATE_KEYS = [
-  "name", "butt", "buttProfile", "buttCap", "capWood", "sleevePoints", "sleevePointWood", "buttRing", "sleeveRing", "wrap", "wrapColor", "handleWood", "aJointRing", "points", "pointWood", "epoxyColor", "pointReach", "veneers", "veneer1", "veneer2", "veneer3", "rings", "shaftRing",
+  "name", "butt", "buttProfile", "buttCap", "capWood", "sleevePoints", "sleeveInlayWidth", "sleeveInlayLength", "sleevePointWood", "buttRing", "sleeveRing", "wrap", "wrapColor", "handleWood", "aJointRing", "points", "pointWood", "epoxyColor", "pointReach", "veneers", "veneer1", "veneer2", "veneer3", "rings", "shaftRing",
   "joint", "jointEnd", "shaft", "shaftLength", "taper", "ferrule", "tip", "tipBrand", "tipSize", "weight",
 ];
 
@@ -75,6 +75,16 @@ const weightInput = document.getElementById("weight");
 const weightOut = document.getElementById("weight-out");
 const pointReachInput = document.getElementById("point-reach");
 const pointReachOut = document.getElementById("point-reach-out");
+const sleeveInlayWidthInput = document.getElementById("sleeve-inlay-width");
+const sleeveInlayWidthOut = document.getElementById("sleeve-inlay-width-out");
+const sleeveInlayLengthInput = document.getElementById("sleeve-inlay-length");
+const sleeveInlayLengthOut = document.getElementById("sleeve-inlay-length-out");
+const MIN_SLEEVE_GAP_IN = 0.15;
+const MIN_SLEEVE_END_IN = 0.15;
+const MIN_INLAY_WIDTH_IN = 0.12;
+const MIN_INLAY_LENGTH_IN = 0.4;
+const VENEER_AROUND_IN = 0.035;
+const VENEER_ALONG_IN = 0.045;
 
 init();
 
@@ -142,6 +152,14 @@ function init() {
   });
   pointReachInput.addEventListener("input", () => {
     state.pointReach = readPointReach(pointReachInput.value);
+    commit();
+  });
+  sleeveInlayWidthInput.addEventListener("input", () => {
+    state.sleeveInlayWidth = Number(sleeveInlayWidthInput.value);
+    commit();
+  });
+  sleeveInlayLengthInput.addEventListener("input", () => {
+    state.sleeveInlayLength = Number(sleeveInlayLengthInput.value);
     commit();
   });
   document.getElementById("copy-spec").addEventListener("click", copySpec);
@@ -565,6 +583,7 @@ function commit() {
   weightOut.textContent = `${formatOz(state.weight)} oz`;
   pointReachInput.value = String(state.pointReach);
   pointReachOut.textContent = `${state.pointReach} in`;
+  syncSleeveInlaySliders();
   paintSelection();
   drawCue();
   lastItems = lineItems(state);
@@ -664,6 +683,8 @@ function normalize(input) {
   next.veneer1 = keep(catalog.veneerColors, next.veneer1, "crimson-red");
   next.veneer2 = keep(catalog.veneerColors, next.veneer2, "canary-yellow");
   next.veneer3 = keep(catalog.veneerColors, next.veneer3, "royal-blue");
+  next.sleeveInlayLength = readSleeveInlayLength(next);
+  next.sleeveInlayWidth = readSleeveInlayWidth(next);
   next.rings = keep(catalog.rings, next.rings, "white-black");
   next.shaftRing = keep(catalog.rings, next.shaftRing, "none");
   next.joint = keep(catalog.joints, next.joint, "pin-516-14");
@@ -703,6 +724,65 @@ function readPointReach(value) {
   const inches = Math.round(Number(value));
   if (Number.isNaN(inches)) return 7;
   return Math.min(10, Math.max(5, inches));
+}
+
+function formatInches(value) {
+  return Number(value).toFixed(2);
+}
+
+function readHundredths(value, fallback) {
+  const inches = Math.round(Number(value) * 100) / 100;
+  return Number.isFinite(inches) ? inches : fallback;
+}
+
+function sleeveInlayZone(current) {
+  const layout = cueLayout(current);
+  const pads = Number(current.veneers) * VENEER_ALONG_IN;
+  const zone0 = layout.sleeve0 + MIN_SLEEVE_END_IN + pads;
+  const zone1 = layout.sleeve1 - MIN_SLEEVE_END_IN - pads;
+  const maxLength = Math.max(MIN_INLAY_LENGTH_IN, zone1 - zone0);
+  return { layout, zone0, zone1, maxLength };
+}
+
+function sleeveInlayMaxWidth(current, length) {
+  const zone = sleeveInlayZone(current);
+  const span = Math.min(length, zone.maxLength);
+  const mid = (zone.zone0 + zone.zone1) / 2;
+  const thinX = Math.min(zone.zone1, mid + span / 2);
+  const radius = radiusInches(thinX, zone.layout, current.taper);
+  const count = Math.max(1, find(catalog.points, current.points).count);
+  const pitch = (Math.PI * 2 * radius) / count;
+  const veneerExtra = Number(current.veneers) * VENEER_AROUND_IN;
+  const maxWidth = pitch - MIN_SLEEVE_GAP_IN - veneerExtra * 2;
+  return Math.max(MIN_INLAY_WIDTH_IN, Math.floor(maxWidth * 100) / 100);
+}
+
+function readSleeveInlayLength(current) {
+  const maxLength = Math.floor(sleeveInlayZone(current).maxLength * 100) / 100;
+  const asked = readHundredths(current.sleeveInlayLength, Math.min(1.35, maxLength));
+  return Math.min(maxLength, Math.max(MIN_INLAY_LENGTH_IN, asked));
+}
+
+function readSleeveInlayWidth(current) {
+  const maxWidth = sleeveInlayMaxWidth(current, current.sleeveInlayLength);
+  const asked = readHundredths(current.sleeveInlayWidth, Math.min(0.32, maxWidth));
+  return Math.min(maxWidth, Math.max(MIN_INLAY_WIDTH_IN, asked));
+}
+
+function syncSleeveInlaySliders() {
+  const box = document.getElementById("sleeve-inlay-size");
+  const show = state.sleevePoints === "rectangles";
+  box.hidden = !show;
+  const maxLength = Math.floor(sleeveInlayZone(state).maxLength * 100) / 100;
+  const maxWidth = sleeveInlayMaxWidth(state, state.sleeveInlayLength);
+  sleeveInlayLengthInput.min = String(MIN_INLAY_LENGTH_IN);
+  sleeveInlayLengthInput.max = String(maxLength);
+  sleeveInlayLengthInput.value = String(state.sleeveInlayLength);
+  sleeveInlayLengthOut.textContent = `${formatInches(state.sleeveInlayLength)} in`;
+  sleeveInlayWidthInput.min = String(MIN_INLAY_WIDTH_IN);
+  sleeveInlayWidthInput.max = String(maxWidth);
+  sleeveInlayWidthInput.value = String(state.sleeveInlayWidth);
+  sleeveInlayWidthOut.textContent = `${formatInches(state.sleeveInlayWidth)} in`;
 }
 
 function formatOz(value) {
@@ -771,7 +851,8 @@ function lineItems(current, standardRings) {
   } else if (current.sleevePoints === "rectangles") {
     items.push({ label: `Butt sleeve, ${sleeveCount} rectangular inlays`, amount: pointCharge(sleeveCount) });
     items.push({ label: `${pointMaterialLabel(inlay, current)} butt sleeve inlays, same as the forearm`, amount: inlay.price / 2 });
-    items.push({ label: "Butt sleeve inlays, 3/4 of the sleeve toward the cap", amount: 0 });
+    items.push({ label: `Butt sleeve inlays, ${formatInches(current.sleeveInlayWidth)} in wide and ${formatInches(current.sleeveInlayLength)} in long`, amount: 0 });
+    items.push({ label: "Butt sleeve inlays stay at least 0.15 in from each sleeve end and from each other", amount: 0 });
     items.push({
       label: Number(veneers.id) > 0 ? `Butt sleeve inlays, ${veneers.name.toLowerCase()}` : "Butt sleeve inlays, no veneers",
       amount: veneerCharge(sleeveCount, Number(veneers.id), true),
@@ -1152,7 +1233,7 @@ function sleeveSpecs(current, inlay, veneerIds, layout) {
   const count = sleeveInlayCount(current);
   if (!count) return [];
   if (current.sleevePoints === "rectangles") {
-    return [rectSpec(count, inlay, veneerIds, layout.sleeve1, layout.sleevePoint, layout.sleeve0 + 0.03)].filter(Boolean);
+    return [rectSpec(current, count, inlay, veneerIds, layout)].filter(Boolean);
   }
   return [pointSpec(find(catalog.points, current.sleevePoints), inlay, veneerIds, layout.sleeve1, layout.sleevePoint, layout.sleeve0 + 0.03)].filter(Boolean);
 }
@@ -1707,25 +1788,25 @@ function drawCue() {
   });
 }
 
-function rectSpec(count, wood, veneerIds, xHandle, xCap, xLimit) {
+function rectSpec(current, count, wood, veneerIds, layout) {
   if (!count) return null;
   const veneers = veneerIds.map((id) => hexToUnit(find(catalog.veneerColors, id).fill));
-  const pad = veneers.length * 0.045;
-  const handle = Math.max(xHandle, xCap);
-  const cap = Math.min(xHandle, xCap);
-  const x1 = handle - 0.08;
-  const x0 = Math.max(cap + 0.08, xLimit == null ? cap + 0.08 : xLimit + pad);
-  if (x1 - x0 < 0.28) return null;
-  const gap = count >= 6 ? 0.18 : 0.22;
-  const baseHalf = Math.max(0.12, Math.min(0.28, Math.PI / count - gap));
+  const zone = sleeveInlayZone(current);
+  const length = Math.min(current.sleeveInlayLength, zone.maxLength);
+  const mid = (zone.zone0 + zone.zone1) / 2;
+  const x0 = Math.max(zone.zone0, mid - length / 2);
+  const x1 = Math.min(zone.zone1, x0 + length);
+  if (x1 - x0 < 0.2) return null;
+  const thinRadius = radiusInches(x1, layout, current.taper);
   return {
     shape: "rect",
     count,
     x0,
     x1,
-    xLimit,
-    baseHalf,
-    layerPads: veneers.map((_, index) => (veneers.length - index) * 0.045),
+    widthIn: current.sleeveInlayWidth,
+    veneerAroundIn: VENEER_AROUND_IN,
+    baseHalf: (current.sleeveInlayWidth / 2) / Math.max(thinRadius, 0.05),
+    layerPads: veneers.map((_, index) => (veneers.length - index) * VENEER_ALONG_IN),
     fill: hexToUnit(wood.id === "epoxy" ? state.epoxyColor : wood.fill),
     colorAt: wood.photo ? (x, angle) => paintWood(wood.photo, wood.fill, wood.grain || "straight", x, angle) : null,
     veneers,
@@ -1914,26 +1995,26 @@ function rectLayerAt(spec, x, angle, radius, octaves, pixelInches) {
     if (delta > Math.PI) delta = Math.PI * 2 - delta;
     const layers = spec.veneers.map((rgb, index) => ({
       rgb,
-      extra: (spec.veneers.length - index) * 0.055,
-      pad: spec.layerPads ? spec.layerPads[index] : (spec.veneers.length - index) * 0.045,
+      extraIn: (spec.veneers.length - index) * (spec.veneerAroundIn || VENEER_AROUND_IN),
+      pad: spec.layerPads ? spec.layerPads[index] : (spec.veneers.length - index) * VENEER_ALONG_IN,
       lift: 0.004 + index * 0.003,
     }));
     layers.push({
       wood: true,
-      extra: 0,
+      extraIn: 0,
       pad: 0,
       lift: 0.004 + spec.veneers.length * 0.003 + 0.003,
     });
     const visible = layers.filter((layer) => {
       const x0 = spec.x0 - layer.pad;
       const x1 = spec.x1 + layer.pad;
-      const half = (spec.baseHalf || 0.22) + layer.extra;
+      const half = ((spec.widthIn || 0.32) / 2 + layer.extraIn) / Math.max(radius, 0.05);
       return x >= x0 - feather && x <= x1 + feather && delta <= half + feather;
     });
     if (!visible.length) continue;
     visible.sort((a, b) => b.lift - a.lift);
     const inside = visible[0];
-    const half = (spec.baseHalf || 0.22) + inside.extra;
+    const half = ((spec.widthIn || 0.32) / 2 + inside.extraIn) / Math.max(radius, 0.05);
     const x0 = spec.x0 - inside.pad;
     const x1 = spec.x1 + inside.pad;
     const edge = Math.min(x - x0, x1 - x, (half - delta) * Math.max(radius, 0.05));
