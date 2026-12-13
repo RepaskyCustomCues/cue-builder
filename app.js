@@ -1946,6 +1946,8 @@ function pointSpec(style, wood, veneerIds, xWide, xTip, xLimit, windowed, bridge
     fill: hexToUnit(wood.id === "epoxy" ? state.epoxyColor : wood.fill),
     colorAt: wood.photo ? (x, angle) => paintWood(wood.photo, wood.fill, wood.grain || "straight", x, angle) : null,
     veneers,
+    windowed: windowedOn,
+    veneerAlong: VENEER_ALONG_IN,
     bridged: Boolean(bridged) && veneers.length > 0 && style.count > 1,
   };
 }
@@ -2252,8 +2254,76 @@ function bridgeLayerAt(spec, x, angle, radius, octaves, pixelInches) {
   return { rgb: best.rgb, kind: best.kind, cover: best.cover, miter: best.miter };
 }
 
+function windowWoodHalf(spec, x) {
+  const dir = spec.x1 >= spec.x0 ? 1 : -1;
+  const along = (x - spec.x0) * dir;
+  const depth = spec.veneers.length * (spec.veneerAlong || VENEER_ALONG_IN);
+  const baseHalf = spec.baseHalf || (spec.count >= 6 ? 0.22 : 0.3);
+  if (along < depth) return baseHalf;
+  const span = spec.x1 - spec.woodStart;
+  if (!span) return 0;
+  const t = (x - spec.woodStart) / span;
+  if (t < 0 || t > 1) return 0;
+  return baseHalf * (1 - t);
+}
+
+function windowLayerAt(spec, x, angle, radius, octaves, pixelInches) {
+  const n = spec.veneers.length;
+  if (!n) return null;
+  const dir = spec.x1 >= spec.x0 ? 1 : -1;
+  const along = (x - spec.x0) * dir;
+  if (along < -0.002) return null;
+  const thickness = spec.veneerAlong || VENEER_ALONG_IN;
+  const depth = n * thickness;
+  const baseHalf = spec.baseHalf || (spec.count >= 6 ? 0.22 : 0.3);
+  const veneerHalf = 0.055;
+  const feather = Math.max(0.0035, (pixelInches || 0.01) / (Math.max(radius, 0.05) * Math.max(0.28, Math.sin(angle))));
+  const start = Math.PI / 2;
+  const woodHalf = windowWoodHalf(spec, x);
+  const sideHalf = along <= depth ? baseHalf : woodHalf;
+  let best = null;
+  const consider = (hit, edge, lift) => {
+    const cover = Math.max(0, Math.min(1, edge / feather + 0.5));
+    if (cover <= 0) return;
+    if (!best || lift > best.lift) best = { ...hit, cover, lift };
+  };
+  for (let point = 0; point < spec.count; point += 1) {
+    const center = start + point * (Math.PI * 2 / spec.count);
+    let delta = Math.abs(angle - center) % (Math.PI * 2);
+    if (delta > Math.PI) delta = Math.PI * 2 - delta;
+    for (let index = 0; index < n; index += 1) {
+      const inner = sideHalf + (n - 1 - index) * veneerHalf;
+      const outer = sideHalf + (n - index) * veneerHalf;
+      const tip = spec.layerEnds[index];
+      const beforeTip = dir > 0 ? x <= tip + 0.002 : x >= tip - 0.002;
+      const inBorder = delta >= inner - feather && delta <= outer + feather;
+      const end0 = index * thickness;
+      const end1 = (index + 1) * thickness;
+      const onSide = beforeTip && along >= -0.002 && inBorder;
+      const onEnd = along >= end0 - 0.002 && along <= end1 + 0.002 && delta <= outer + feather;
+      if (!onSide && !onEnd) continue;
+      const edge = onEnd && !onSide
+        ? Math.min(outer - delta, Math.min(along - end0, end1 - along) / Math.max(radius, 0.05))
+        : Math.min(delta - inner, outer - delta);
+      consider({
+        rgb: photoFinish(spec.veneers[index], x, angle, octaves),
+        kind: "veneer",
+      }, edge, 0.004 + index * 0.003);
+    }
+    if (along >= depth - 0.002 && woodHalf > 0 && delta <= woodHalf + feather) {
+      consider({
+        rgb: photoWoodRgb(spec.wood, x, angle, radius, octaves),
+        kind: "wood",
+      }, woodHalf - delta, 0.004 + n * 0.003 + 0.003);
+    }
+  }
+  if (!best) return null;
+  return { rgb: best.rgb, kind: best.kind, cover: best.cover };
+}
+
 function pointLayerAt(spec, x, angle, radius, octaves, pixelInches) {
   if (spec.shape === "rect") return rectLayerAt(spec, x, angle, radius, octaves, pixelInches);
+  if (spec.windowed) return windowLayerAt(spec, x, angle, radius, octaves, pixelInches);
   const span = spec.x1 - spec.x0;
   if (!span) return null;
   const t = (x - spec.x0) / span;

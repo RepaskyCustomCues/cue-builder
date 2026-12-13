@@ -546,12 +546,16 @@ function createCueView() {
           const extraIn = extra === 0 ? 0 : (spec.veneers.length - layers.indexOf(layer)) * (spec.veneerAroundIn || 0.035);
           addWedge(data, build, mid, spec.x0 - pad, spec.x1 + pad, center, half0, half0, layer.lift, layer.color, layer.colorAt, (spec.widthIn || 0.32) + extraIn * 2);
         } else {
-          const index = layers.indexOf(layer);
-          const xStart = extra === 0
-            ? (spec.woodStart == null ? spec.x0 : spec.woodStart)
-            : (spec.layerStarts ? spec.layerStarts[index] : spec.x0);
-          const xEnd = extra === 0 ? spec.x1 : spec.layerEnds[index];
-          addWedge(data, build, mid, xStart, xEnd, center, half0, 0, layer.lift, layer.color, layer.colorAt);
+          if (spec.windowed) {
+            addWindowLayer(data, build, mid, spec, center, layer, extra === 0 ? spec.veneers.length : layers.indexOf(layer));
+          } else {
+            const index = layers.indexOf(layer);
+            const xStart = extra === 0
+              ? (spec.woodStart == null ? spec.x0 : spec.woodStart)
+              : (spec.layerStarts ? spec.layerStarts[index] : spec.x0);
+            const xEnd = extra === 0 ? spec.x1 : spec.layerEnds[index];
+            addWedge(data, build, mid, xStart, xEnd, center, half0, 0, layer.lift, layer.color, layer.colorAt);
+          }
         }
       }
     }
@@ -572,6 +576,112 @@ function createCueView() {
           const layerDepth = (spec.veneers.length - index) * 0.045;
           addBridge(data, build, mid, spec.x0, dir, layerDepth, left, right, veneerIn, slope, 0.0105, spec.veneers[index]);
         }
+      }
+    }
+  }
+
+  function windowSideHalf(spec, x) {
+    const dir = spec.x1 >= spec.x0 ? 1 : -1;
+    const along = (x - spec.x0) * dir;
+    const depth = spec.veneers.length * (spec.veneerAlong || 0.045);
+    const baseHalf = spec.baseHalf || (spec.count >= 6 ? 0.22 : 0.3);
+    if (along < depth) return baseHalf;
+    const span = spec.x1 - spec.woodStart;
+    if (!span) return 0;
+    const t = (x - spec.woodStart) / span;
+    if (t < 0) return baseHalf;
+    if (t > 1) return 0;
+    return baseHalf * (1 - t);
+  }
+
+  function addWindowLayer(data, build, mid, spec, center, layer, index) {
+    const n = spec.veneers.length;
+    if (layer.extra === 0) {
+      addWedge(data, build, mid, spec.woodStart, spec.x1, center, spec.baseHalf || (spec.count >= 6 ? 0.22 : 0.3), 0, layer.lift, layer.color, layer.colorAt);
+      return;
+    }
+    const dir = spec.x1 >= spec.x0 ? 1 : -1;
+    const thickness = spec.veneerAlong || 0.045;
+    const xEnd = spec.layerEnds[index];
+    const baseHalf = spec.baseHalf || (spec.count >= 6 ? 0.22 : 0.3);
+    for (const sign of [-1, 1]) {
+      addWindowStrip(data, build, mid, spec, xEnd, center, sign, index, layer.lift, layer.color, layer.colorAt);
+      const xA = spec.x0 + dir * index * thickness;
+      const xB = spec.x0 + dir * (index + 1) * thickness;
+      const outer = baseHalf + (n - index) * 0.055;
+      addWindowEnd(data, build, mid, xA, xB, center, sign, 0, outer, layer.lift, layer.color, layer.colorAt);
+    }
+  }
+
+  function addWindowStrip(data, build, mid, spec, x1, center, sign, index, lift, color, colorAt) {
+    const along = 28;
+    const across = 4;
+    const grid = [];
+    const count = spec.veneers.length;
+    for (let i = 0; i <= along; i += 1) {
+      const t = i / along;
+      const x = spec.x0 + (x1 - spec.x0) * t;
+      const side = windowSideHalf(spec, x);
+      const inner = side + (count - 1 - index) * 0.055;
+      const outer = side + (count - index) * 0.055;
+      const wr = (build.radiusAt(x) + lift) * INCH;
+      const wx = (x - mid) * INCH;
+      const row = [];
+      for (let j = 0; j <= across; j += 1) {
+        const half = inner + (outer - inner) * (j / across);
+        const angle = center + sign * half;
+        const cos = Math.cos(angle);
+        const sin = Math.sin(angle);
+        const sample = colorAt ? colorAt(x, angle) : { rgb: color, uv: [-1, 0] };
+        row.push({
+          p: [wx, wr * cos, wr * sin],
+          n: [0, cos, sin],
+          c: sample.rgb,
+          uv: sample.uv,
+        });
+      }
+      grid.push(row);
+    }
+    for (let i = 0; i < along; i += 1) {
+      for (let j = 0; j < across; j += 1) {
+        pushTri(data, grid[i][j], grid[i][j + 1], grid[i + 1][j + 1]);
+        pushTri(data, grid[i][j], grid[i + 1][j + 1], grid[i + 1][j]);
+      }
+    }
+  }
+
+  function addWindowEnd(data, build, mid, x0, x1, center, sign, inner, outer, lift, color, colorAt) {
+    addWindowStripFixed(data, build, mid, x0, x1, center, sign, inner, outer, lift, color, colorAt);
+  }
+
+  function addWindowStripFixed(data, build, mid, x0, x1, center, sign, inner, outer, lift, color, colorAt) {
+    const along = 4;
+    const across = 4;
+    const grid = [];
+    for (let i = 0; i <= along; i += 1) {
+      const x = x0 + (x1 - x0) * (i / along);
+      const wr = (build.radiusAt(x) + lift) * INCH;
+      const wx = (x - mid) * INCH;
+      const row = [];
+      for (let j = 0; j <= across; j += 1) {
+        const half = inner + (outer - inner) * (j / across);
+        const angle = center + sign * half;
+        const cos = Math.cos(angle);
+        const sin = Math.sin(angle);
+        const sample = colorAt ? colorAt(x, angle) : { rgb: color, uv: [-1, 0] };
+        row.push({
+          p: [wx, wr * cos, wr * sin],
+          n: [0, cos, sin],
+          c: sample.rgb,
+          uv: sample.uv,
+        });
+      }
+      grid.push(row);
+    }
+    for (let i = 0; i < along; i += 1) {
+      for (let j = 0; j < across; j += 1) {
+        pushTri(data, grid[i][j], grid[i][j + 1], grid[i + 1][j + 1]);
+        pushTri(data, grid[i][j], grid[i + 1][j + 1], grid[i + 1][j]);
       }
     }
   }
