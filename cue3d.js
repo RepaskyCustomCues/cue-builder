@@ -618,9 +618,12 @@ function createCueView() {
     const across = 4;
     const grid = [];
     const count = spec.veneers.length;
+    const dir = spec.x1 >= spec.x0 ? 1 : -1;
+    const thickness = spec.veneerAlong || 0.045;
+    const xStart = spec.x0 + dir * index * thickness;
     for (let i = 0; i <= along; i += 1) {
       const t = i / along;
-      const x = spec.x0 + (x1 - spec.x0) * t;
+      const x = xStart + (x1 - xStart) * t;
       const side = windowSideHalf(spec, x);
       const inner = side + (count - 1 - index) * 0.055;
       const outer = side + (count - index) * 0.055;

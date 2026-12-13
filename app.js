@@ -1934,20 +1934,23 @@ function pointSpec(style, wood, veneerIds, xWide, xTip, xLimit, windowed, bridge
   const woodTip = pointWoodTip(xWide, xTip, baseHalf, veneers.length);
   const dir = woodTip >= xWide ? 1 : -1;
   const windowedOn = Boolean(windowed) && veneers.length > 0;
+  const windowAlong = windowedOn
+    ? 0.055 * radiusInches(xWide, cueLayout(state), state.taper)
+    : VENEER_ALONG_IN;
   return {
     count: style.count,
     x0: xWide,
     x1: woodTip,
-    woodStart: windowedOn ? xWide + dir * veneers.length * VENEER_ALONG_IN : xWide,
+    woodStart: windowedOn ? xWide + dir * veneers.length * windowAlong : xWide,
     xLimit,
     baseHalf,
-    layerStarts: veneers.map((_, index) => windowedOn ? xWide + dir * index * VENEER_ALONG_IN : xWide),
+    layerStarts: veneers.map((_, index) => windowedOn ? xWide + dir * index * windowAlong : xWide),
     layerEnds: veneers.map((_, index) => veneerTip(xWide, woodTip, xLimit, baseHalf, (veneers.length - index) * 0.055)),
     fill: hexToUnit(wood.id === "epoxy" ? state.epoxyColor : wood.fill),
     colorAt: wood.photo ? (x, angle) => paintWood(wood.photo, wood.fill, wood.grain || "straight", x, angle) : null,
     veneers,
     windowed: windowedOn,
-    veneerAlong: VENEER_ALONG_IN,
+    veneerAlong: windowAlong,
     bridged: Boolean(bridged) && veneers.length > 0 && style.count > 1,
   };
 }
@@ -2299,12 +2302,12 @@ function windowLayerAt(spec, x, angle, radius, octaves, pixelInches) {
       const inBorder = delta >= inner - feather && delta <= outer + feather;
       const end0 = index * thickness;
       const end1 = (index + 1) * thickness;
-      const onSide = beforeTip && along >= -0.002 && inBorder;
+      const onSide = beforeTip && along >= end0 - 0.002 && inBorder;
       const onEnd = along >= end0 - 0.002 && along <= end1 + 0.002 && delta <= outer + feather;
       if (!onSide && !onEnd) continue;
-      const edge = onEnd && !onSide
-        ? Math.min(outer - delta, Math.min(along - end0, end1 - along) / Math.max(radius, 0.05))
-        : Math.min(delta - inner, outer - delta);
+      const sideEdge = Math.min(delta - inner, outer - delta);
+      const endEdge = Math.min(outer - delta, Math.min(along - end0, end1 - along) / Math.max(radius, 0.05));
+      const edge = onSide && onEnd ? Math.max(sideEdge, endEdge) : (onEnd ? endEdge : sideEdge);
       consider({
         rgb: photoFinish(spec.veneers[index], x, angle, octaves),
         kind: "veneer",
