@@ -320,6 +320,22 @@ legend {
   color: rgba(255, 255, 255, 0.78);
 }
 
+.windowed-points {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 320px;
+  margin: 8px 0 4px;
+  font-size: 0.92rem;
+  color: #fff;
+}
+
+.windowed-points input {
+  width: 1.05rem;
+  height: 1.05rem;
+  accent-color: #e4cf9e;
+}
+
 .wrap-color-slot {
   max-width: none;
   margin: 0 0 4px 18px;

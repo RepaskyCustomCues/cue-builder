@@ -546,8 +546,12 @@ function createCueView() {
           const extraIn = extra === 0 ? 0 : (spec.veneers.length - layers.indexOf(layer)) * (spec.veneerAroundIn || 0.035);
           addWedge(data, build, mid, spec.x0 - pad, spec.x1 + pad, center, half0, half0, layer.lift, layer.color, layer.colorAt, (spec.widthIn || 0.32) + extraIn * 2);
         } else {
-          const xEnd = extra === 0 ? spec.x1 : spec.layerEnds[layers.indexOf(layer)];
-          addWedge(data, build, mid, spec.x0, xEnd, center, half0, 0, layer.lift, layer.color, layer.colorAt);
+          const index = layers.indexOf(layer);
+          const xStart = extra === 0
+            ? (spec.woodStart == null ? spec.x0 : spec.woodStart)
+            : (spec.layerStarts ? spec.layerStarts[index] : spec.x0);
+          const xEnd = extra === 0 ? spec.x1 : spec.layerEnds[index];
+          addWedge(data, build, mid, xStart, xEnd, center, half0, 0, layer.lift, layer.color, layer.colorAt);
         }
       }
     }
