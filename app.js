@@ -751,17 +751,21 @@ function readHundredths(value, fallback) {
 function sleeveDecoratedAt(x, layout) {
   if (state.sleevePoints !== "rectangles") return x >= layout.sleevePoint;
   const mid = (layout.sleeve0 + layout.sleeve1) / 2;
-  const half = state.sleeveInlayLength / 2 + Number(state.veneers) * VENEER_ALONG_IN;
+  const half = state.sleeveInlayLength / 2 + sleeveInlayZone(state).pads;
   return x >= mid - half && x <= mid + half;
 }
 
 function sleeveInlayZone(current) {
   const layout = cueLayout(current);
-  const pads = Number(current.veneers) * VENEER_ALONG_IN;
+  const room = Math.max(0, (layout.sleeve1 - layout.sleeve0) - MIN_SLEEVE_END_IN * 2);
+  const layers = Number(current.veneers) || 0;
+  const wanted = layers * VENEER_ALONG_IN;
+  const pads = layers ? Math.min(wanted, Math.max(0, room - 0.12) / 2) : 0;
+  const padEach = layers ? pads / layers : 0;
   const zone0 = layout.sleeve0 + MIN_SLEEVE_END_IN + pads;
   const zone1 = layout.sleeve1 - MIN_SLEEVE_END_IN - pads;
-  const maxLength = Math.max(MIN_INLAY_LENGTH_IN, zone1 - zone0);
-  return { layout, zone0, zone1, maxLength };
+  const maxLength = Math.max(0, zone1 - zone0);
+  return { layout, zone0, zone1, maxLength, pads, padEach };
 }
 
 function sleeveInlayMaxWidth(current, length) {
@@ -820,8 +824,9 @@ function syncSleeveLengthSlider() {
 
 function readSleeveInlayLength(current) {
   const maxLength = Math.floor(sleeveInlayZone(current).maxLength * 100) / 100;
+  const minLength = Math.min(MIN_INLAY_LENGTH_IN, maxLength);
   const asked = readHundredths(current.sleeveInlayLength, Math.min(1.35, maxLength));
-  return Math.min(maxLength, Math.max(MIN_INLAY_LENGTH_IN, asked));
+  return Math.min(maxLength, Math.max(minLength, asked));
 }
 
 function readSleeveInlayWidth(current) {
@@ -836,7 +841,7 @@ function syncSleeveInlaySliders() {
   box.hidden = !show;
   const maxLength = Math.floor(sleeveInlayZone(state).maxLength * 100) / 100;
   const maxWidth = sleeveInlayMaxWidth(state, state.sleeveInlayLength);
-  sleeveInlayLengthInput.min = String(MIN_INLAY_LENGTH_IN);
+  sleeveInlayLengthInput.min = String(Math.min(MIN_INLAY_LENGTH_IN, maxLength));
   sleeveInlayLengthInput.max = String(maxLength);
   sleeveInlayLengthInput.value = String(state.sleeveInlayLength);
   sleeveInlayLengthOut.textContent = `${formatInches(state.sleeveInlayLength)} in`;
@@ -1862,7 +1867,7 @@ function rectSpec(current, count, wood, veneerIds, layout) {
   const mid = (layout.sleeve0 + layout.sleeve1) / 2;
   const x0 = mid - length / 2;
   const x1 = mid + length / 2;
-  if (x1 - x0 < 0.2) return null;
+  if (x1 - x0 < 0.02) return null;
   const thinRadius = radiusInches(x1, layout, current.taper);
   return {
     shape: "rect",
@@ -1872,7 +1877,7 @@ function rectSpec(current, count, wood, veneerIds, layout) {
     widthIn: current.sleeveInlayWidth,
     veneerAroundIn: VENEER_AROUND_IN,
     baseHalf: (current.sleeveInlayWidth / 2) / Math.max(thinRadius, 0.05),
-    layerPads: veneers.map((_, index) => (veneers.length - index) * VENEER_ALONG_IN),
+    layerPads: veneers.map((_, index) => (veneers.length - index) * zone.padEach),
     fill: hexToUnit(wood.id === "epoxy" ? state.epoxyColor : wood.fill),
     colorAt: wood.photo ? (x, angle) => paintWood(wood.photo, wood.fill, wood.grain || "straight", x, angle) : null,
     veneers,
