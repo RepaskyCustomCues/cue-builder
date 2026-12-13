@@ -165,10 +165,12 @@ function init() {
   });
   windowedPointsInput.addEventListener("change", () => {
     state.windowedPoints = windowedPointsInput.checked;
+    if (state.windowedPoints) state.bridgedVeneers = false;
     commit();
   });
   bridgedVeneersInput.addEventListener("change", () => {
     state.bridgedVeneers = bridgedVeneersInput.checked;
+    if (state.bridgedVeneers) state.windowedPoints = false;
     commit();
   });
   sleeveInlayWidthInput.addEventListener("input", () => {
@@ -606,6 +608,8 @@ function commit() {
   pointReachOut.textContent = `${state.pointReach} in`;
   windowedPointsInput.checked = Boolean(state.windowedPoints);
   bridgedVeneersInput.checked = Boolean(state.bridgedVeneers);
+  windowedPointsInput.disabled = Boolean(state.bridgedVeneers);
+  bridgedVeneersInput.disabled = Boolean(state.windowedPoints);
   renderPointCount();
   syncSleeveLengthSlider();
   syncSleeveInlaySliders();
@@ -687,6 +691,7 @@ function normalize(input) {
   next.points = keep(catalog.points, next.points, "four");
   next.windowedPoints = next.windowedPoints === true || next.windowedPoints === "true" || next.windowedPoints === "1";
   next.bridgedVeneers = next.bridgedVeneers === true || next.bridgedVeneers === "true" || next.bridgedVeneers === "1";
+  if (next.windowedPoints && next.bridgedVeneers) next.bridgedVeneers = false;
   const askedForButtPoints = input.sleevePoints === "match";
   const askedForRectangles = input.sleevePoints === "rectangles";
   const buttHadPoints = Boolean(input.sleevePoints) && input.sleevePoints !== "none" && input.sleevePoints !== "match" && input.sleevePoints !== "rectangles";
@@ -2168,9 +2173,22 @@ function bridgeBand(spec) {
   return { dir, x0: spec.x0, x1: spec.x0 + dir * depth };
 }
 
+function pointSideAngle(spec) {
+  const layout = cueLayout(state);
+  const outerHalf = (spec.baseHalf || (spec.count >= 6 ? 0.22 : 0.3)) + spec.veneers.length * 0.055;
+  const tip = spec.layerEnds && spec.layerEnds.length ? spec.layerEnds[0] : spec.x1;
+  const run = Math.max(0.01, Math.abs(tip - spec.x0));
+  const radius = radiusInches(spec.x0, layout, state.taper);
+  return Math.atan((outerHalf * radius) / run);
+}
+
+function bridgeMiterSlope(spec) {
+  return Math.tan(Math.PI / 4 + pointSideAngle(spec));
+}
+
 function bridgeMiterIn(spec, reach, radius) {
   const veneerIn = spec.veneers.length * 0.055 * Math.max(radius, 0.05);
-  return Math.min(Math.max(0, reach), veneerIn);
+  return Math.min(Math.max(0, reach) * bridgeMiterSlope(spec), veneerIn);
 }
 
 function bridgeLayerAt(spec, x, angle, radius, octaves, pixelInches) {
@@ -2202,8 +2220,8 @@ function bridgeLayerAt(spec, x, angle, radius, octaves, pixelInches) {
     const leftIn = -around;
     const rightIn = around - gapIn;
     const inGap = around >= -featherIn && around <= gapIn + featherIn;
-    const inLeft = leftIn > 0 && leftIn <= miterIn + featherIn && towardForearm + featherIn >= leftIn;
-    const inRight = rightIn > 0 && rightIn <= miterIn + featherIn && towardForearm + featherIn >= rightIn;
+    const inLeft = leftIn > 0 && leftIn <= miterIn + featherIn;
+    const inRight = rightIn > 0 && rightIn <= miterIn + featherIn;
     if (!inGap && !inLeft && !inRight) continue;
     for (let index = spec.veneers.length - 1; index >= 0; index -= 1) {
       const layerDepth = (spec.veneers.length - index) * VENEER_ALONG_IN;
@@ -2214,7 +2232,7 @@ function bridgeLayerAt(spec, x, angle, radius, octaves, pixelInches) {
       if (miter && ((inLeft && leftIn > layerMiter + featherIn) || (inRight && rightIn > layerMiter + featherIn))) continue;
       const edge = inGap
         ? Math.min(around, gapIn - around)
-        : Math.min(miter ? (inLeft ? layerMiter - leftIn : layerMiter - rightIn) : 0, layerRemain - (inLeft ? leftIn : rightIn));
+        : (inLeft ? layerMiter - leftIn : layerMiter - rightIn);
       const alongEdge = Math.min(along, layerDepth - along);
       const cover = Math.max(0, Math.min(1, Math.min(edge, alongEdge) / featherIn + 0.5));
       const lift = 0.004 + index * 0.003;

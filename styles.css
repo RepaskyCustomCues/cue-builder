@@ -336,6 +336,10 @@ legend {
   accent-color: #e4cf9e;
 }
 
+.windowed-points:has(input:disabled) {
+  opacity: 0.45;
+}
+
 .wrap-color-slot {
   max-width: none;
   margin: 0 0 4px 18px;
