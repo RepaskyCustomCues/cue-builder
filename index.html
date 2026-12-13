@@ -69,6 +69,12 @@
           <label class="point-count" for="opt-sleevePoints">Butt sleeve
             <select id="opt-sleevePoints" data-choice="sleevePoints"></select>
           </label>
+          <p class="help">Sleeve length can be up to 5 in. The handle stays 13 in and the butt cap stays the same size. A longer sleeve shortens the forearm so the butt stays 29 in.</p>
+          <label class="weight">
+            <span>Sleeve length</span>
+            <output id="sleeve-length-out" for="sleeve-length"></output>
+            <input id="sleeve-length" type="range" min="0.5" max="5" step="0.01" value="1.59">
+          </label>
           <div id="sleeve-inlay-size" hidden>
             <p class="help">Width and length set the wood inlay. Veneers sit outside that size. The inlays stay centered on the butt sleeve. Width stops where neighboring inlays would be closer than 0.15 in. Length stops 0.15 in from each end of the butt sleeve.</p>
             <label class="weight">
@@ -307,6 +313,6 @@
   <script src="cue3d.js?v=18"></script>
   <script src="logo-mark.js?v=2"></script>
   <script src="html2pdf.bundle.min.js?v=2"></script>
-  <script src="app.js?v=85"></script>
+  <script src="app.js?v=86"></script>
 </body>
 </html>

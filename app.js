@@ -4,7 +4,7 @@
    cueLayout() places the parts in real inches. */
 
 const STATE_KEYS = [
-  "name", "butt", "buttProfile", "buttCap", "capWood", "sleevePoints", "sleeveInlayWidth", "sleeveInlayLength", "sleevePointWood", "buttRing", "sleeveRing", "wrap", "wrapColor", "handleWood", "aJointRing", "points", "pointWood", "epoxyColor", "pointReach", "veneers", "veneer1", "veneer2", "veneer3", "rings", "shaftRing",
+  "name", "butt", "buttProfile", "buttCap", "capWood", "sleeveLength", "sleevePoints", "sleeveInlayWidth", "sleeveInlayLength", "sleevePointWood", "buttRing", "sleeveRing", "wrap", "wrapColor", "handleWood", "aJointRing", "points", "pointWood", "epoxyColor", "pointReach", "veneers", "veneer1", "veneer2", "veneer3", "rings", "shaftRing",
   "joint", "jointEnd", "shaft", "shaftLength", "taper", "ferrule", "tip", "tipBrand", "tipSize", "weight",
 ];
 
@@ -24,6 +24,11 @@ const RING_CHOICES = RING_POSITIONS.map((item) => item.id);
 /* Joint diameter is 0.842 in. Length, butt, and tip use the same inch scale. */
 const JOINT_DIAMETER_IN = 0.842;
 const BUTT_INCHES = 29;
+const HANDLE_INCHES = 13;
+const MAX_SLEEVE_IN = 5;
+const MIN_SLEEVE_IN = 0.5;
+const RING_BAND_IN = 0.11;
+const LEGACY_WRAP0_IN = 3.25;
 
 const catalog = window.CUE_CATALOG;
 const MIN_SLEEVE_GAP_IN = 0.15;
@@ -85,6 +90,8 @@ const sleeveInlayWidthInput = document.getElementById("sleeve-inlay-width");
 const sleeveInlayWidthOut = document.getElementById("sleeve-inlay-width-out");
 const sleeveInlayLengthInput = document.getElementById("sleeve-inlay-length");
 const sleeveInlayLengthOut = document.getElementById("sleeve-inlay-length-out");
+const sleeveLengthInput = document.getElementById("sleeve-length");
+const sleeveLengthOut = document.getElementById("sleeve-length-out");
 
 init();
 
@@ -160,6 +167,10 @@ function init() {
   });
   sleeveInlayLengthInput.addEventListener("input", () => {
     state.sleeveInlayLength = Number(sleeveInlayLengthInput.value);
+    commit();
+  });
+  sleeveLengthInput.addEventListener("input", () => {
+    state.sleeveLength = Number(sleeveLengthInput.value);
     commit();
   });
   document.getElementById("copy-spec").addEventListener("click", copySpec);
@@ -583,6 +594,7 @@ function commit() {
   weightOut.textContent = `${formatOz(state.weight)} oz`;
   pointReachInput.value = String(state.pointReach);
   pointReachOut.textContent = `${state.pointReach} in`;
+  syncSleeveLengthSlider();
   syncSleeveInlaySliders();
   paintSelection();
   drawCue();
@@ -683,12 +695,13 @@ function normalize(input) {
   next.veneer1 = keep(catalog.veneerColors, next.veneer1, "crimson-red");
   next.veneer2 = keep(catalog.veneerColors, next.veneer2, "canary-yellow");
   next.veneer3 = keep(catalog.veneerColors, next.veneer3, "royal-blue");
-  next.sleeveInlayLength = readSleeveInlayLength(next);
-  next.sleeveInlayWidth = readSleeveInlayWidth(next);
   next.rings = keep(catalog.rings, next.rings, "white-black");
   next.shaftRing = keep(catalog.rings, next.shaftRing, "none");
   next.joint = keep(catalog.joints, next.joint, "pin-516-14");
   next.jointEnd = keep(catalog.jointEnds, next.jointEnd, "stainless");
+  next.sleeveLength = readSleeveLength(next);
+  next.sleeveInlayLength = readSleeveInlayLength(next);
+  next.sleeveInlayWidth = readSleeveInlayWidth(next);
   next.shaft = keep(catalog.shafts, next.shaft, "maple");
   if (next.taper === "euro") next.taper = "conical";
   next.taper = keep(catalog.tapers, next.taper, "pro");
@@ -762,6 +775,47 @@ function sleeveInlayMaxWidth(current, length) {
   const veneerExtra = Number(current.veneers) * VENEER_AROUND_IN;
   const maxWidth = pitch - MIN_SLEEVE_GAP_IN - veneerExtra * 2;
   return Math.max(MIN_INLAY_WIDTH_IN, Math.floor(maxWidth * 100) / 100);
+}
+
+function ringSpanFor(position, ringId) {
+  const design = appliedRings[position];
+  if (design && design.layers) return ringDesignSpan(design);
+  return find(catalog.rings, ringId).bands.length * RING_BAND_IN;
+}
+
+function legacySleeveLength(current) {
+  const buttSpan = ringSpanFor("buttRing", current.buttRing);
+  const sleeveSpan = ringSpanFor("sleeveRing", current.sleeveRing);
+  return LEGACY_WRAP0_IN - sleeveSpan - (1 + buttSpan);
+}
+
+function maxSleeveLength(current) {
+  const buttSpan = ringSpanFor("buttRing", current.buttRing);
+  const sleeveSpan = ringSpanFor("sleeveRing", current.sleeveRing);
+  const aJointSpan = ringSpanFor("aJointRing", current.aJointRing);
+  const jointSpan = ringSpanFor("rings", current.rings);
+  const joint = find(catalog.joints, current.joint);
+  const jointEnd = find(catalog.jointEnds, current.jointEnd);
+  const collar = jointEnd.id === "plain" ? 0 : (joint.wideCollar ? 0.9 : 0.5);
+  const reserved = 1 + buttSpan + sleeveSpan + HANDLE_INCHES + aJointSpan + jointSpan + collar + 1;
+  return Math.min(MAX_SLEEVE_IN, Math.max(MIN_SLEEVE_IN, BUTT_INCHES - reserved));
+}
+
+function readSleeveLength(current) {
+  const maxLength = Math.floor(maxSleeveLength(current) * 100) / 100;
+  const fallback = Math.min(maxLength, Math.max(MIN_SLEEVE_IN, legacySleeveLength(current)));
+  const asked = current.sleeveLength == null || current.sleeveLength === ""
+    ? fallback
+    : readHundredths(current.sleeveLength, fallback);
+  return Math.min(maxLength, Math.max(Math.min(MIN_SLEEVE_IN, fallback), asked));
+}
+
+function syncSleeveLengthSlider() {
+  const maxLength = Math.floor(maxSleeveLength(state) * 100) / 100;
+  sleeveLengthInput.min = String(MIN_SLEEVE_IN);
+  sleeveLengthInput.max = String(maxLength);
+  sleeveLengthInput.value = String(state.sleeveLength);
+  sleeveLengthOut.textContent = `${formatInches(state.sleeveLength)} in`;
 }
 
 function readSleeveInlayLength(current) {
@@ -852,6 +906,9 @@ function lineItems(current, standardRings) {
       amount: cap.price,
     },
   );
+  const layout = cueLayout(current);
+  items.push({ label: `Butt sleeve, ${formatInches(current.sleeveLength)} in`, amount: 0 });
+  items.push({ label: `Forearm, ${formatInches(layout.collar1 - layout.wrap1)} in from the handle to the joint`, amount: 0 });
   const sleeveCount = sleeveInlayCount(current);
   if (!sleeveCount) {
     items.push({ label: "Plain butt sleeve", amount: 0 });
@@ -1614,9 +1671,8 @@ function cueLayout(current) {
   const bumper = 0.35;
   const whiteRing = bumper + 0.15;
   const cap = 1;
-  const wrap0 = whiteRing + 2.75;
-  const wrap1 = wrap0 + 13;
-  const band = 0.11;
+  const band = RING_BAND_IN;
+  const sleeveLength = readSleeveLength(current);
   const buttDesign = appliedRings.buttRing;
   const sleeveDesign = appliedRings.sleeveRing;
   const aJointDesign = appliedRings.aJointRing;
@@ -1627,14 +1683,16 @@ function cueLayout(current) {
   const aJointCustom = aJointDesign && aJointDesign.layers;
   const jointCustom = jointDesign && jointDesign.layers;
   const shaftCustom = shaftDesign && shaftDesign.layers;
-  const sleeveRing1 = wrap0;
-  const sleeveRing0 = wrap0 - (sleeveDesign ? ringDesignSpan(sleeveDesign) : sleeveRing.bands.length * band);
-  const aJoint0 = wrap1;
-  const aJoint1 = wrap1 + (aJointDesign ? ringDesignSpan(aJointDesign) : aJoint.bands.length * band);
   const buttRing0 = cap;
   const buttRing1 = cap + (buttDesign ? ringDesignSpan(buttDesign) : buttRing.bands.length * band);
   const sleeve0 = buttRing1;
-  const sleeve1 = sleeveRing0;
+  const sleeve1 = sleeve0 + sleeveLength;
+  const sleeveRing0 = sleeve1;
+  const sleeveRing1 = sleeveRing0 + (sleeveDesign ? ringDesignSpan(sleeveDesign) : sleeveRing.bands.length * band);
+  const wrap0 = sleeveRing1;
+  const wrap1 = wrap0 + HANDLE_INCHES;
+  const aJoint0 = wrap1;
+  const aJoint1 = wrap1 + (aJointDesign ? ringDesignSpan(aJointDesign) : aJoint.bands.length * band);
   const sleevePoint = sleeve1 - (sleeve1 - sleeve0) * 0.75;
   const tip0 = length - 0.22;
   const ferrule0 = tip0 - 0.95;
