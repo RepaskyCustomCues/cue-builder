@@ -2168,10 +2168,9 @@ function bridgeBand(spec) {
   return { dir, x0: spec.x0, x1: spec.x0 + dir * depth };
 }
 
-function bridgeMiterIn(spec, along, radius) {
-  const reach = Math.max(0, along);
+function bridgeMiterIn(spec, reach, radius) {
   const veneerIn = spec.veneers.length * 0.055 * Math.max(radius, 0.05);
-  return Math.min(reach, veneerIn);
+  return Math.min(Math.max(0, reach), veneerIn);
 }
 
 function bridgeLayerAt(spec, x, angle, radius, octaves, pixelInches) {
@@ -2186,7 +2185,8 @@ function bridgeLayerAt(spec, x, angle, radius, octaves, pixelInches) {
   const step = (Math.PI * 2) / spec.count;
   const start = Math.PI / 2;
   const radiusIn = Math.max(radius, 0.05);
-  const miterIn = bridgeMiterIn(spec, along, radiusIn);
+  const towardForearm = Math.max(0, depth - along);
+  const miterIn = bridgeMiterIn(spec, towardForearm, radiusIn);
   let best = null;
   for (let point = 0; point < spec.count; point += 1) {
     const left = start + point * step + outerHalf;
@@ -2202,18 +2202,19 @@ function bridgeLayerAt(spec, x, angle, radius, octaves, pixelInches) {
     const leftIn = -around;
     const rightIn = around - gapIn;
     const inGap = around >= -featherIn && around <= gapIn + featherIn;
-    const inLeft = leftIn > 0 && leftIn <= miterIn + featherIn && along + featherIn >= leftIn;
-    const inRight = rightIn > 0 && rightIn <= miterIn + featherIn && along + featherIn >= rightIn;
+    const inLeft = leftIn > 0 && leftIn <= miterIn + featherIn && towardForearm + featherIn >= leftIn;
+    const inRight = rightIn > 0 && rightIn <= miterIn + featherIn && towardForearm + featherIn >= rightIn;
     if (!inGap && !inLeft && !inRight) continue;
     for (let index = spec.veneers.length - 1; index >= 0; index -= 1) {
       const layerDepth = (spec.veneers.length - index) * VENEER_ALONG_IN;
       if (along > layerDepth + featherIn) continue;
-      const layerMiter = bridgeMiterIn(spec, Math.min(along, layerDepth), radiusIn);
+      const layerRemain = Math.max(0, layerDepth - along);
+      const layerMiter = bridgeMiterIn(spec, layerRemain, radiusIn);
       const miter = inLeft || inRight;
       if (miter && ((inLeft && leftIn > layerMiter + featherIn) || (inRight && rightIn > layerMiter + featherIn))) continue;
       const edge = inGap
         ? Math.min(around, gapIn - around)
-        : Math.min(miter ? (inLeft ? layerMiter - leftIn : layerMiter - rightIn) : 0, along - (inLeft ? leftIn : rightIn));
+        : Math.min(miter ? (inLeft ? layerMiter - leftIn : layerMiter - rightIn) : 0, layerRemain - (inLeft ? leftIn : rightIn));
       const alongEdge = Math.min(along, layerDepth - along);
       const cover = Math.max(0, Math.min(1, Math.min(edge, alongEdge) / featherIn + 0.5));
       const lift = 0.004 + index * 0.003;
@@ -2229,7 +2230,7 @@ function bridgeLayerAt(spec, x, angle, radius, octaves, pixelInches) {
       break;
     }
   }
-  if (!best) return null;
+  if (!best || best.cover <= 0) return null;
   return { rgb: best.rgb, kind: best.kind, cover: best.cover, miter: best.miter };
 }
 

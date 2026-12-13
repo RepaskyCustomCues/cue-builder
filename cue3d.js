@@ -580,7 +580,7 @@ function createCueView() {
       const t = i / along;
       const x = x0 + dir * depth * t;
       const radius = Math.max(build.radiusAt(x), 0.05);
-      const miter = Math.min(depth * t, veneerHalf * radius) / radius;
+      const miter = Math.min(depth * (1 - t), veneerHalf * radius) / radius;
       const a0 = left - miter;
       const a1 = right + miter;
       const wr = (radius + lift) * INCH;
