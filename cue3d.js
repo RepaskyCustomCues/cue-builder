@@ -522,7 +522,8 @@ function createCueView() {
 
   function addPoints(data, build, mid, spec) {
     const count = spec.count;
-    const baseHalf = count >= 6 ? 0.22 : 0.3;
+    const rect = spec.shape === "rect";
+    const baseHalf = spec.baseHalf || (count >= 6 ? 0.22 : 0.3);
     const layers = spec.veneers.map((color, index) => ({
       color,
       extra: (spec.veneers.length - index) * 0.055,
@@ -538,9 +539,15 @@ function createCueView() {
     for (let point = 0; point < count; point += 1) {
       const center = start + point * (Math.PI * 2 / count);
       for (const layer of layers) {
-        const half0 = baseHalf + layer.extra;
-        const xEnd = layer.extra === 0 ? spec.x1 : spec.layerEnds[layers.indexOf(layer)];
-        addWedge(data, build, mid, spec.x0, xEnd, center, half0, 0, layer.lift, layer.color, layer.colorAt);
+        const extra = layer.extra;
+        const half0 = baseHalf + extra;
+        if (rect) {
+          const pad = extra === 0 ? 0 : (spec.layerPads ? spec.layerPads[layers.indexOf(layer)] : extra * 0.8);
+          addWedge(data, build, mid, spec.x0 - pad, spec.x1 + pad, center, half0, half0, layer.lift, layer.color, layer.colorAt);
+        } else {
+          const xEnd = extra === 0 ? spec.x1 : spec.layerEnds[layers.indexOf(layer)];
+          addWedge(data, build, mid, spec.x0, xEnd, center, half0, 0, layer.lift, layer.color, layer.colorAt);
+        }
       }
     }
   }

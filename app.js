@@ -92,6 +92,7 @@ function init() {
   renderChoice("opt-sleevePoints", "sleevePoints", [
     { id: "none", name: "Plain", price: 0 },
     { id: "match", name: "Points", price: 0 },
+    { id: "rectangles", name: "Rectangular inlays", price: 0 },
   ], true);
   renderChoice("opt-wrap", "wrap", catalog.wraps, true);
   renderPointCount();
@@ -476,7 +477,8 @@ function partLabel(x) {
   const region = cueRegion(x, layout);
   const onSleevePoints = region === "sleeve" && x >= layout.sleevePoint;
   const onForearmPoints = region === "forearm" && x <= layout.point1;
-  if (onSleevePoints || onForearmPoints) return "Points";
+  if (onSleevePoints) return state.sleevePoints === "rectangles" ? "Inlays" : "Points";
+  if (onForearmPoints) return "Points";
   if (region === "cap") return "Buttcap";
   if (region === "sleeve") return "Sleeve";
   if (region === "forearm") return "Forearm";
@@ -640,9 +642,11 @@ function normalize(input) {
   if (next.points === "seven" || next.points === "none") next.points = next.points === "seven" ? "six" : "four";
   next.points = keep(catalog.points, next.points, "four");
   const askedForButtPoints = input.sleevePoints === "match";
-  const buttHadPoints = Boolean(input.sleevePoints) && input.sleevePoints !== "none" && input.sleevePoints !== "match";
-  if (askedForButtPoints && next.points === "none") next.points = "four";
-  next.sleevePoints = (askedForButtPoints || (buttHadPoints && next.points !== "none")) ? next.points : "none";
+  const askedForRectangles = input.sleevePoints === "rectangles";
+  const buttHadPoints = Boolean(input.sleevePoints) && input.sleevePoints !== "none" && input.sleevePoints !== "match" && input.sleevePoints !== "rectangles";
+  if ((askedForButtPoints || askedForRectangles) && next.points === "none") next.points = "four";
+  if (askedForRectangles) next.sleevePoints = "rectangles";
+  else next.sleevePoints = (askedForButtPoints || (buttHadPoints && next.points !== "none")) ? next.points : "none";
   next.aJointRing = keep(catalog.rings, next.aJointRing, "none");
   next.pointWood = keep(catalog.inlays, next.pointWood, "ebony");
   next.sleevePointWood = next.pointWood;
@@ -761,10 +765,19 @@ function lineItems(current, standardRings) {
       amount: cap.price,
     },
   );
-  const sleevePoints = find(catalog.points, current.sleevePoints);
-  if (sleevePoints.id === "none") {
+  const sleeveCount = sleeveInlayCount(current);
+  if (!sleeveCount) {
     items.push({ label: "Plain butt sleeve", amount: 0 });
+  } else if (current.sleevePoints === "rectangles") {
+    items.push({ label: `Butt sleeve, ${sleeveCount} rectangular inlays`, amount: pointCharge(sleeveCount) });
+    items.push({ label: `${pointMaterialLabel(inlay, current)} butt sleeve inlays, same as the forearm`, amount: inlay.price / 2 });
+    items.push({ label: "Butt sleeve inlays, 3/4 of the sleeve toward the cap", amount: 0 });
+    items.push({
+      label: Number(veneers.id) > 0 ? `Butt sleeve inlays, ${veneers.name.toLowerCase()}` : "Butt sleeve inlays, no veneers",
+      amount: veneerCharge(sleeveCount, Number(veneers.id), true),
+    });
   } else {
+    const sleevePoints = find(catalog.points, current.sleevePoints);
     items.push({ label: `Butt sleeve, ${sleevePoints.name.toLowerCase()}`, amount: pointCharge(sleevePoints.count) });
     items.push({ label: `${pointMaterialLabel(inlay, current)} butt sleeve points, same as the forearm`, amount: inlay.price / 2 });
     items.push({ label: "Butt sleeve points, 3/4 of the sleeve toward the cap", amount: 0 });
@@ -936,8 +949,7 @@ function choiceText(group, item, showPrice) {
     amount = pointCharge(count);
   } else if (group === "veneers") {
     const forearm = find(catalog.points, state.points);
-    const sleeve = find(catalog.points, state.sleevePoints);
-    amount = veneerCharge(forearm.count, Number(item.id), false) + veneerCharge(sleeve.count, Number(item.id), true);
+    amount = veneerCharge(forearm.count, Number(item.id), false) + veneerCharge(sleeveInlayCount(state), Number(item.id), true);
   }
   if (!showPrice) return name;
   return `${name} — ${amount ? `+${money(amount)}` : "Included"}`;
@@ -971,7 +983,9 @@ function fillChoice(group) {
     select.value = "";
     return;
   }
-  const value = group === "sleevePoints" && state.sleevePoints !== "none" ? "match" : state[group];
+  const value = group === "sleevePoints"
+    ? (state.sleevePoints === "rectangles" ? "rectangles" : (state.sleevePoints !== "none" ? "match" : "none"))
+    : state[group];
   select.value = value == null ? "" : String(value);
 }
 
@@ -1129,6 +1143,20 @@ function pointCharge(count) {
   return count * catalog.pointEach;
 }
 
+function sleeveInlayCount(current) {
+  if (!current || current.sleevePoints === "none") return 0;
+  return find(catalog.points, current.points).count;
+}
+
+function sleeveSpecs(current, inlay, veneerIds, layout) {
+  const count = sleeveInlayCount(current);
+  if (!count) return [];
+  if (current.sleevePoints === "rectangles") {
+    return [rectSpec(count, inlay, veneerIds, layout.sleeve1, layout.sleevePoint, layout.sleeve0 + 0.03)].filter(Boolean);
+  }
+  return [pointSpec(find(catalog.points, current.sleevePoints), inlay, veneerIds, layout.sleeve1, layout.sleevePoint, layout.sleeve0 + 0.03)].filter(Boolean);
+}
+
 function veneerCharge(count, layers, half) {
   return count * layers * catalog.veneerEach / (half ? 2 : 1);
 }
@@ -1143,6 +1171,7 @@ function paintSelection() {
   const pointsOff = state.points === "none";
   const veneersOff = pointsOff && state.sleevePoints === "none";
   const veneerCount = veneersOff ? 0 : Number(state.veneers);
+  const sleeveOff = state.sleevePoints === "none";
   const materialOff = pointsOff && sleeveOff;
   document.getElementById("point-count").value = state.points;
   document.getElementById("tip-brand").value = state.tipBrand;
@@ -1645,7 +1674,6 @@ function drawCue() {
   const butt = find(catalog.woods, state.butt);
   const wrap = find(catalog.wraps, state.wrap);
   const color = wrap.colors.find((item) => item.id === state.wrapColor);
-  const sleevePoints = find(catalog.points, state.sleevePoints);
   const veneerIds = [1, 2, 3].slice(0, Number(state.veneers)).map((layer) => state[`veneer${layer}`]);
   const points = find(catalog.points, state.points);
   const inlay = find(catalog.inlays, state.pointWood);
@@ -1674,9 +1702,34 @@ function drawCue() {
     colorAt: (x, angle) => surfaceColor(x, angle, parts),
     points: [
       pointSpec(points, inlay, veneerIds, layout.aJoint1, layout.point1, layout.ring0 - 0.05),
-      pointSpec(sleevePoints, inlay, veneerIds, layout.sleeve1, layout.sleevePoint, layout.sleeve0 + 0.03),
+      ...sleeveSpecs(state, inlay, veneerIds, layout),
     ].filter(Boolean),
   });
+}
+
+function rectSpec(count, wood, veneerIds, xHandle, xCap, xLimit) {
+  if (!count) return null;
+  const veneers = veneerIds.map((id) => hexToUnit(find(catalog.veneerColors, id).fill));
+  const pad = veneers.length * 0.045;
+  const handle = Math.max(xHandle, xCap);
+  const cap = Math.min(xHandle, xCap);
+  const x1 = handle - 0.08;
+  const x0 = Math.max(cap + 0.08, xLimit == null ? cap + 0.08 : xLimit + pad);
+  if (x1 - x0 < 0.28) return null;
+  const gap = count >= 6 ? 0.18 : 0.22;
+  const baseHalf = Math.max(0.12, Math.min(0.28, Math.PI / count - gap));
+  return {
+    shape: "rect",
+    count,
+    x0,
+    x1,
+    xLimit,
+    baseHalf,
+    layerPads: veneers.map((_, index) => (veneers.length - index) * 0.045),
+    fill: hexToUnit(wood.id === "epoxy" ? state.epoxyColor : wood.fill),
+    colorAt: wood.photo ? (x, angle) => paintWood(wood.photo, wood.fill, wood.grain || "straight", x, angle) : null,
+    veneers,
+  };
 }
 
 function pointSpec(style, wood, veneerIds, xWide, xTip, xLimit) {
@@ -1780,7 +1833,6 @@ function buildRenderScene() {
   woodLayout = layout;
   const butt = find(catalog.woods, state.butt);
   const wrap = find(catalog.wraps, state.wrap);
-  const sleevePoints = find(catalog.points, state.sleevePoints);
   const veneerIds = [1, 2, 3].slice(0, Number(state.veneers)).map((layer) => state[`veneer${layer}`]);
   const points = find(catalog.points, state.points);
   const inlay = find(catalog.inlays, state.pointWood);
@@ -1801,7 +1853,7 @@ function buildRenderScene() {
   };
   const pointSpecs = [
     pointSpec(points, inlay, veneerIds, layout.aJoint1, layout.point1, layout.ring0 - 0.05),
-    pointSpec(sleevePoints, inlay, veneerIds, layout.sleeve1, layout.sleevePoint, layout.sleeve0 + 0.03),
+    ...sleeveSpecs(state, inlay, veneerIds, layout),
   ].filter(Boolean);
   pointSpecs.forEach((spec) => { spec.wood = inlay; });
   return { parts, pointSpecs, length: Math.max(layout.collar1, layout.shaftRing1), maxDiameter: layout.endDiameter };
@@ -1852,7 +1904,69 @@ function capLogo(x, angle, radius, layout) {
   return { ink: (logoBits[index >> 3] >> (7 - (index & 7))) & 1 };
 }
 
+function rectLayerAt(spec, x, angle, radius, octaves, pixelInches) {
+  const feather = Math.max(0.0035, (pixelInches || 0.01) / Math.max(radius, 0.05));
+  const start = Math.PI / 2;
+  let best = null;
+  for (let point = 0; point < spec.count; point += 1) {
+    const center = start + point * (Math.PI * 2 / spec.count);
+    let delta = Math.abs(angle - center) % (Math.PI * 2);
+    if (delta > Math.PI) delta = Math.PI * 2 - delta;
+    const layers = spec.veneers.map((rgb, index) => ({
+      rgb,
+      extra: (spec.veneers.length - index) * 0.055,
+      pad: spec.layerPads ? spec.layerPads[index] : (spec.veneers.length - index) * 0.045,
+      lift: 0.004 + index * 0.003,
+    }));
+    layers.push({
+      wood: true,
+      extra: 0,
+      pad: 0,
+      lift: 0.004 + spec.veneers.length * 0.003 + 0.003,
+    });
+    const visible = layers.filter((layer) => {
+      const x0 = spec.x0 - layer.pad;
+      const x1 = spec.x1 + layer.pad;
+      const half = (spec.baseHalf || 0.22) + layer.extra;
+      return x >= x0 - feather && x <= x1 + feather && delta <= half + feather;
+    });
+    if (!visible.length) continue;
+    visible.sort((a, b) => b.lift - a.lift);
+    const inside = visible[0];
+    const half = (spec.baseHalf || 0.22) + inside.extra;
+    const x0 = spec.x0 - inside.pad;
+    const x1 = spec.x1 + inside.pad;
+    const edge = Math.min(x - x0, x1 - x, (half - delta) * Math.max(radius, 0.05));
+    const cover = Math.max(0, Math.min(1, edge / feather + 0.5));
+    const colorOf = (layer) => (layer.wood
+      ? { rgb: photoWoodRgb(spec.wood, x, angle, radius, octaves), kind: "wood" }
+      : { rgb: photoFinish(layer.rgb, x, angle, octaves), kind: "veneer" });
+    if (!best || inside.lift > best.lift) {
+      const top = colorOf(inside);
+      if (cover >= 0.995) {
+        best = { rgb: top.rgb, kind: top.kind, cover: 1, lift: inside.lift };
+      } else {
+        const under = visible.find((layer) => layer.lift < inside.lift);
+        if (under) {
+          const below = colorOf(under);
+          best = {
+            rgb: top.rgb.map((channel, index) => below.rgb[index] * (1 - cover) + channel * cover),
+            kind: top.kind,
+            cover: 1,
+            lift: inside.lift,
+          };
+        } else {
+          best = { rgb: top.rgb, kind: top.kind, cover, lift: inside.lift };
+        }
+      }
+    }
+  }
+  if (!best) return null;
+  return { rgb: best.rgb, kind: best.kind, cover: best.cover };
+}
+
 function pointLayerAt(spec, x, angle, radius, octaves, pixelInches) {
+  if (spec.shape === "rect") return rectLayerAt(spec, x, angle, radius, octaves, pixelInches);
   const span = spec.x1 - spec.x0;
   if (!span) return null;
   const t = (x - spec.x0) / span;
