@@ -447,7 +447,7 @@ function woodPlace(wood, x) {
   const region = cueRegion(x, layout);
   const buttWood = catalog.woods.some((item) => item.id === wood.id);
   const inlay = catalog.inlays.some((item) => item.id === wood.id);
-  const onSleevePoints = region === "sleeve" && x >= layout.sleevePoint;
+  const onSleevePoints = region === "sleeve" && sleeveDecoratedAt(x, layout);
   const onForearmPoints = region === "forearm" && x <= layout.point1;
   if ((onSleevePoints || onForearmPoints) && inlay) {
     return {
@@ -493,7 +493,7 @@ function woodPlace(wood, x) {
 function partLabel(x) {
   const layout = cueLayout(state);
   const region = cueRegion(x, layout);
-  const onSleevePoints = region === "sleeve" && x >= layout.sleevePoint;
+  const onSleevePoints = region === "sleeve" && sleeveDecoratedAt(x, layout);
   const onForearmPoints = region === "forearm" && x <= layout.point1;
   if (onSleevePoints) return state.sleevePoints === "rectangles" ? "Inlays" : "Points";
   if (onForearmPoints) return "Points";
@@ -735,6 +735,13 @@ function readHundredths(value, fallback) {
   return Number.isFinite(inches) ? inches : fallback;
 }
 
+function sleeveDecoratedAt(x, layout) {
+  if (state.sleevePoints !== "rectangles") return x >= layout.sleevePoint;
+  const mid = (layout.sleeve0 + layout.sleeve1) / 2;
+  const half = state.sleeveInlayLength / 2 + Number(state.veneers) * VENEER_ALONG_IN;
+  return x >= mid - half && x <= mid + half;
+}
+
 function sleeveInlayZone(current) {
   const layout = cueLayout(current);
   const pads = Number(current.veneers) * VENEER_ALONG_IN;
@@ -852,6 +859,7 @@ function lineItems(current, standardRings) {
     items.push({ label: `Butt sleeve, ${sleeveCount} rectangular inlays`, amount: pointCharge(sleeveCount) });
     items.push({ label: `${pointMaterialLabel(inlay, current)} butt sleeve inlays, same as the forearm`, amount: inlay.price / 2 });
     items.push({ label: `Butt sleeve inlays, ${formatInches(current.sleeveInlayWidth)} in wide and ${formatInches(current.sleeveInlayLength)} in long`, amount: 0 });
+    items.push({ label: "Butt sleeve inlays, centered on the sleeve", amount: 0 });
     items.push({ label: "Butt sleeve inlays stay at least 0.15 in from each sleeve end and from each other", amount: 0 });
     items.push({
       label: Number(veneers.id) > 0 ? `Butt sleeve inlays, ${veneers.name.toLowerCase()}` : "Butt sleeve inlays, no veneers",
@@ -1793,9 +1801,9 @@ function rectSpec(current, count, wood, veneerIds, layout) {
   const veneers = veneerIds.map((id) => hexToUnit(find(catalog.veneerColors, id).fill));
   const zone = sleeveInlayZone(current);
   const length = Math.min(current.sleeveInlayLength, zone.maxLength);
-  const mid = (zone.zone0 + zone.zone1) / 2;
-  const x0 = Math.max(zone.zone0, mid - length / 2);
-  const x1 = Math.min(zone.zone1, x0 + length);
+  const mid = (layout.sleeve0 + layout.sleeve1) / 2;
+  const x0 = mid - length / 2;
+  const x1 = mid + length / 2;
   if (x1 - x0 < 0.2) return null;
   const thinRadius = radiusInches(x1, layout, current.taper);
   return {
