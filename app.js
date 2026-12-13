@@ -2270,6 +2270,25 @@ function windowWoodHalf(spec, x) {
   return baseHalf * (1 - t);
 }
 
+function windowVeneerOuter(spec, index, x) {
+  const n = spec.veneers.length;
+  const extra = (n - index) * 0.055;
+  const dir = spec.x1 >= spec.x0 ? 1 : -1;
+  const pastWood = (x - spec.x1) * dir >= 0;
+  if (!pastWood) return windowWoodHalf(spec, x) + extra;
+  const tip = spec.layerEnds[index];
+  const span = (tip - spec.x1) * dir;
+  if (!(span > 0)) return 0;
+  const t = ((x - spec.x1) * dir) / span;
+  if (t >= 1) return 0;
+  return extra * (1 - Math.max(0, t));
+}
+
+function windowVeneerInner(spec, index, x) {
+  if (index >= spec.veneers.length - 1) return windowWoodHalf(spec, x);
+  return windowVeneerOuter(spec, index + 1, x);
+}
+
 function windowTrimHalf(spec, along) {
   const n = spec.veneers.length;
   const thickness = spec.veneerAlong || VENEER_ALONG_IN;
@@ -2319,8 +2338,9 @@ function windowLayerAt(spec, x, angle, radius, octaves, pixelInches) {
       }, edge, 0.004 + index * 0.003);
     }
     for (let index = 0; index < n; index += 1) {
-      const inner = sideHalf + (n - 1 - index) * veneerHalf;
-      const outer = sideHalf + (n - index) * veneerHalf;
+      const inner = windowVeneerInner(spec, index, x);
+      const outer = windowVeneerOuter(spec, index, x);
+      if (!(outer > inner)) continue;
       const tip = spec.layerEnds[index];
       const beforeTip = dir > 0 ? x <= tip + 0.002 : x >= tip - 0.002;
       const slotStart = index * thickness;

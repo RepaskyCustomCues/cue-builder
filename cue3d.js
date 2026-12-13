@@ -594,6 +594,25 @@ function createCueView() {
     return baseHalf * (1 - t);
   }
 
+  function windowVeneerOuter(spec, index, x) {
+    const n = spec.veneers.length;
+    const extra = (n - index) * 0.055;
+    const dir = spec.x1 >= spec.x0 ? 1 : -1;
+    const pastWood = (x - spec.x1) * dir >= 0;
+    if (!pastWood) return windowSideHalf(spec, x) + extra;
+    const tip = spec.layerEnds[index];
+    const span = (tip - spec.x1) * dir;
+    if (!(span > 0)) return 0;
+    const t = ((x - spec.x1) * dir) / span;
+    if (t >= 1) return 0;
+    return extra * (1 - Math.max(0, t));
+  }
+
+  function windowVeneerInner(spec, index, x) {
+    if (index >= spec.veneers.length - 1) return windowSideHalf(spec, x);
+    return windowVeneerOuter(spec, index + 1, x);
+  }
+
   function windowTrimHalf(spec, x) {
     const n = spec.veneers.length;
     const dir = spec.x1 >= spec.x0 ? 1 : -1;
@@ -639,12 +658,11 @@ function createCueView() {
     const along = positions.length - 1;
     for (let i = 0; i <= along; i += 1) {
       const x = positions[i];
-      const side = windowSideHalf(spec, x);
-      const bandInner = side + (count - 1 - index) * 0.055;
-      const bandOuter = side + (count - index) * 0.055;
+      const bandInner = windowVeneerInner(spec, index, x);
+      const bandOuter = windowVeneerOuter(spec, index, x);
       const run = (x - spec.x0) * dir;
       const inner = run <= slotEnd + 1e-6 ? Math.max(bandInner, windowTrimHalf(spec, x)) : bandInner;
-      const outer = bandOuter;
+      const outer = Math.max(inner, bandOuter);
       const wr = (build.radiusAt(x) + lift) * INCH;
       const wx = (x - mid) * INCH;
       const row = [];
