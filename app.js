@@ -2270,6 +2270,17 @@ function windowWoodHalf(spec, x) {
   return baseHalf * (1 - t);
 }
 
+function windowTrimHalf(spec, along) {
+  const n = spec.veneers.length;
+  const thickness = spec.veneerAlong || VENEER_ALONG_IN;
+  const depth = n * thickness;
+  const baseHalf = spec.baseHalf || (spec.count >= 6 ? 0.22 : 0.3);
+  const outerHalf = baseHalf + n * 0.055;
+  if (!(depth > 0) || along <= 0) return outerHalf;
+  if (along >= depth) return baseHalf;
+  return outerHalf + (baseHalf - outerHalf) * (along / depth);
+}
+
 function windowLayerAt(spec, x, angle, radius, octaves, pixelInches) {
   const n = spec.veneers.length;
   if (!n) return null;
@@ -2284,6 +2295,7 @@ function windowLayerAt(spec, x, angle, radius, octaves, pixelInches) {
   const start = Math.PI / 2;
   const woodHalf = windowWoodHalf(spec, x);
   const sideHalf = along <= depth ? baseHalf : woodHalf;
+  const trim = windowTrimHalf(spec, along);
   let best = null;
   const consider = (hit, edge, lift) => {
     const cover = Math.max(0, Math.min(1, edge / feather + 0.5));
@@ -2294,24 +2306,34 @@ function windowLayerAt(spec, x, angle, radius, octaves, pixelInches) {
     const center = start + point * (Math.PI * 2 / spec.count);
     let delta = Math.abs(angle - center) % (Math.PI * 2);
     if (delta > Math.PI) delta = Math.PI * 2 - delta;
+    if (along >= -0.002 && along < depth && delta <= trim + feather) {
+      let index = Math.floor(Math.max(0, along) / Math.max(thickness, 0.0001));
+      if (index >= n) index = n - 1;
+      const slot0 = index * thickness;
+      const slot1 = (index + 1) * thickness;
+      const slotEdge = Math.min(along - slot0, slot1 - along) / Math.max(radius, 0.05);
+      const edge = Math.min(trim - delta, slotEdge, depth - along);
+      consider({
+        rgb: photoFinish(spec.veneers[index], x, angle, octaves),
+        kind: "veneer",
+      }, edge, 0.004 + index * 0.003);
+    }
     for (let index = 0; index < n; index += 1) {
       const inner = sideHalf + (n - 1 - index) * veneerHalf;
       const outer = sideHalf + (n - index) * veneerHalf;
       const tip = spec.layerEnds[index];
       const beforeTip = dir > 0 ? x <= tip + 0.002 : x >= tip - 0.002;
-      const inBorder = delta >= inner - feather && delta <= outer + feather;
-      const end0 = index * thickness;
-      const end1 = (index + 1) * thickness;
-      const onSide = beforeTip && along >= end0 - 0.002 && inBorder;
-      const onEnd = along >= end0 - 0.002 && along <= end1 + 0.002 && delta <= outer + feather;
-      if (!onSide && !onEnd) continue;
-      const sideEdge = Math.min(delta - inner, outer - delta);
-      const endEdge = Math.min(outer - delta, Math.min(along - end0, end1 - along) / Math.max(radius, 0.05));
-      const edge = onSide && onEnd ? Math.max(sideEdge, endEdge) : (onEnd ? endEdge : sideEdge);
+      const slotStart = index * thickness;
+      const inBand = delta >= inner - feather && delta <= outer + feather;
+      const pastTrim = along >= depth - 0.002 || delta >= trim - feather;
+      if (!beforeTip || along < slotStart - 0.002 || !inBand || !pastTrim) continue;
+      const cutInner = along < depth ? Math.max(inner, trim) : inner;
+      const sideEdge = Math.min(delta - cutInner, outer - delta);
+      const tipEdge = (dir > 0 ? tip - x : x - tip) / Math.max(radius, 0.05);
       consider({
         rgb: photoFinish(spec.veneers[index], x, angle, octaves),
         kind: "veneer",
-      }, edge, 0.004 + index * 0.003);
+      }, Math.min(sideEdge, tipEdge), 0.004 + index * 0.003);
     }
     if (along >= depth - 0.002 && woodHalf > 0 && delta <= woodHalf + feather) {
       consider({
