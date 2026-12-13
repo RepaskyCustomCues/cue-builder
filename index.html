@@ -5,7 +5,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Repasky Custom Cues Cue Forge</title>
-  <link rel="stylesheet" href="styles.css?v=34">
+  <link rel="stylesheet" href="styles.css?v=35">
 </head>
 <body>
   <header class="page-header">
@@ -33,6 +33,11 @@
             <span id="windowed-points-label">Windowed points — +$50 per point</span>
           </label>
           <p class="help">A windowed point has veneer on all 3 sides. Windowed points add $50 for each forearm point and each butt sleeve point.</p>
+          <label class="windowed-points" for="bridged-veneers">
+            <input id="bridged-veneers" type="checkbox">
+            <span id="bridged-veneers-label">Bridged veneers — +$50 per bridge</span>
+          </label>
+          <p class="help">Bridged veneers run from one point to the next at the wide end. Each gap between neighboring points is one bridge, on the forearm and on butt sleeve points.</p>
           <h2 class="subhead">Distance from the handle</h2>
           <p class="help">The points start at the end of the handle and stop this far past it, including the veneers.</p>
           <p id="point-reach-hint" class="note" hidden>Pick a point style to set where the points stop.</p>
@@ -314,10 +319,10 @@
     </div>
   </dialog>
 
-  <script src="catalog.js?v=20"></script>
-  <script src="cue3d.js?v=19"></script>
+  <script src="catalog.js?v=21"></script>
+  <script src="cue3d.js?v=20"></script>
   <script src="logo-mark.js?v=2"></script>
   <script src="html2pdf.bundle.min.js?v=2"></script>
-  <script src="app.js?v=90"></script>
+  <script src="app.js?v=91"></script>
 </body>
 </html>

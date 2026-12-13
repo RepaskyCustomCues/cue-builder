@@ -4,7 +4,7 @@
    cueLayout() places the parts in real inches. */
 
 const STATE_KEYS = [
-  "name", "butt", "buttProfile", "buttCap", "capWood", "sleeveLength", "sleevePoints", "sleeveInlayWidth", "sleeveInlayLength", "sleevePointWood", "buttRing", "sleeveRing", "wrap", "wrapColor", "handleWood", "aJointRing", "points", "windowedPoints", "pointWood", "epoxyColor", "pointReach", "veneers", "veneer1", "veneer2", "veneer3", "rings", "shaftRing",
+  "name", "butt", "buttProfile", "buttCap", "capWood", "sleeveLength", "sleevePoints", "sleeveInlayWidth", "sleeveInlayLength", "sleevePointWood", "buttRing", "sleeveRing", "wrap", "wrapColor", "handleWood", "aJointRing", "points", "windowedPoints", "bridgedVeneers", "pointWood", "epoxyColor", "pointReach", "veneers", "veneer1", "veneer2", "veneer3", "rings", "shaftRing",
   "joint", "jointEnd", "shaft", "shaftLength", "taper", "ferrule", "tip", "tipBrand", "tipSize", "weight",
 ];
 
@@ -87,6 +87,7 @@ const weightOut = document.getElementById("weight-out");
 const pointReachInput = document.getElementById("point-reach");
 const pointReachOut = document.getElementById("point-reach-out");
 const windowedPointsInput = document.getElementById("windowed-points");
+const bridgedVeneersInput = document.getElementById("bridged-veneers");
 const sleeveInlayWidthInput = document.getElementById("sleeve-inlay-width");
 const sleeveInlayWidthOut = document.getElementById("sleeve-inlay-width-out");
 const sleeveInlayLengthInput = document.getElementById("sleeve-inlay-length");
@@ -164,6 +165,10 @@ function init() {
   });
   windowedPointsInput.addEventListener("change", () => {
     state.windowedPoints = windowedPointsInput.checked;
+    commit();
+  });
+  bridgedVeneersInput.addEventListener("change", () => {
+    state.bridgedVeneers = bridgedVeneersInput.checked;
     commit();
   });
   sleeveInlayWidthInput.addEventListener("input", () => {
@@ -600,6 +605,7 @@ function commit() {
   pointReachInput.value = String(state.pointReach);
   pointReachOut.textContent = `${state.pointReach} in`;
   windowedPointsInput.checked = Boolean(state.windowedPoints);
+  bridgedVeneersInput.checked = Boolean(state.bridgedVeneers);
   renderPointCount();
   syncSleeveLengthSlider();
   syncSleeveInlaySliders();
@@ -680,6 +686,7 @@ function normalize(input) {
   if (next.points === "seven" || next.points === "none") next.points = next.points === "seven" ? "six" : "four";
   next.points = keep(catalog.points, next.points, "four");
   next.windowedPoints = next.windowedPoints === true || next.windowedPoints === "true" || next.windowedPoints === "1";
+  next.bridgedVeneers = next.bridgedVeneers === true || next.bridgedVeneers === "true" || next.bridgedVeneers === "1";
   const askedForButtPoints = input.sleevePoints === "match";
   const askedForRectangles = input.sleevePoints === "rectangles";
   const buttHadPoints = Boolean(input.sleevePoints) && input.sleevePoints !== "none" && input.sleevePoints !== "match" && input.sleevePoints !== "rectangles";
@@ -692,7 +699,7 @@ function normalize(input) {
   next.epoxyColor = readHex(next.epoxyColor);
   next.pointReach = readPointReach(next.pointReach);
   next.veneers = keep(catalog.veneerCounts, next.veneers, "0");
-  if (next.windowedPoints && next.veneers === "0") next.veneers = "1";
+  if ((next.windowedPoints || next.bridgedVeneers) && next.veneers === "0") next.veneers = "1";
   if (input.veneer1 == null && input.veneerColor) {
     next.veneer1 = input.veneerColor;
     next.veneer2 = input.veneerColor;
@@ -877,7 +884,7 @@ function money(amount) {
 /* Shop estimate. Each chosen option adds its own price.
    Wrap color is skipped when there is no wrap.
    Point material and veneers are skipped when that section is plain.
-   A point is $50, on the forearm and on the butt sleeve. A windowed point adds $50. A rectangular sleeve inlay is $100. Each veneer is another $25 on that point or inlay. No veneers add nothing.
+   A point is $50, on the forearm and on the butt sleeve. A windowed point adds $50. A bridged veneer adds $50. A rectangular sleeve inlay is $100. Each veneer is another $25 on that point or inlay. No veneers add nothing.
    Butt sleeve veneers and point material are half the forearm price.
    The forearm and butt are one blank: $250 in hard maple, plus that wood's price for any other wood.
    Weight inside the included band does not add a charge. */
@@ -903,6 +910,7 @@ function lineItems(current, standardRings) {
     { label: `Forearm/Butt blank, ${butt.name}`, amount: catalog.basePrice + butt.price },
     { label: `Forearm points, ${points.name.toLowerCase()}`, amount: pointCharge(points.count) },
     ...(current.windowedPoints ? [{ label: `Windowed forearm points, ${points.count}`, amount: windowedCharge(points.count) }] : []),
+    ...(current.bridgedVeneers ? [{ label: `Bridged forearm veneers, ${points.count}`, amount: bridgeCharge(points.count) }] : []),
     {
       label: Number(veneers.id) > 0 ? veneers.name : "No veneers",
       amount: veneerCharge(points.count, Number(veneers.id), false),
@@ -942,6 +950,9 @@ function lineItems(current, standardRings) {
     items.push({ label: `Butt sleeve, ${sleevePoints.name.toLowerCase()}`, amount: pointCharge(sleevePoints.count) });
     if (current.windowedPoints) {
       items.push({ label: `Windowed butt sleeve points, ${sleevePoints.count}`, amount: windowedCharge(sleevePoints.count) });
+    }
+    if (current.bridgedVeneers) {
+      items.push({ label: `Bridged butt sleeve veneers, ${sleevePoints.count}`, amount: bridgeCharge(sleevePoints.count) });
     }
     items.push({ label: `${pointMaterialLabel(inlay, current)} butt sleeve points, same as the forearm`, amount: inlay.price / 2 });
     items.push({ label: "Butt sleeve points, 3/4 of the sleeve toward the cap", amount: 0 });
@@ -1313,6 +1324,10 @@ function windowedCharge(count) {
   return count * catalog.windowedEach;
 }
 
+function bridgeCharge(count) {
+  return count * catalog.bridgeEach;
+}
+
 function rectCharge(count) {
   return count * catalog.rectEach;
 }
@@ -1328,7 +1343,7 @@ function sleeveSpecs(current, inlay, veneerIds, layout) {
   if (current.sleevePoints === "rectangles") {
     return [rectSpec(current, count, inlay, veneerIds, layout)].filter(Boolean);
   }
-  return [pointSpec(find(catalog.points, current.sleevePoints), inlay, veneerIds, layout.sleeve1, layout.sleevePoint, layout.sleeve0 + 0.03, current.windowedPoints)].filter(Boolean);
+  return [pointSpec(find(catalog.points, current.sleevePoints), inlay, veneerIds, layout.sleeve1, layout.sleevePoint, layout.sleeve0 + 0.03, current.windowedPoints, current.bridgedVeneers)].filter(Boolean);
 }
 
 function veneerCharge(count, layers, half) {
@@ -1876,7 +1891,7 @@ function drawCue() {
     linenDetail: wrap.id === "linen" ? { x0: layout.wrap0, x1: layout.wrap1, step: 0.005 } : null,
     colorAt: (x, angle) => surfaceColor(x, angle, parts),
     points: [
-      pointSpec(points, inlay, veneerIds, layout.aJoint1, layout.point1, layout.ring0 - 0.05, state.windowedPoints),
+      pointSpec(points, inlay, veneerIds, layout.aJoint1, layout.point1, layout.ring0 - 0.05, state.windowedPoints, state.bridgedVeneers),
       ...sleeveSpecs(state, inlay, veneerIds, layout),
     ].filter(Boolean),
   });
@@ -1907,7 +1922,7 @@ function rectSpec(current, count, wood, veneerIds, layout) {
   };
 }
 
-function pointSpec(style, wood, veneerIds, xWide, xTip, xLimit, windowed) {
+function pointSpec(style, wood, veneerIds, xWide, xTip, xLimit, windowed, bridged) {
   if (!style || style.id === "none") return null;
   const baseHalf = style.count >= 6 ? 0.22 : 0.3;
   const veneers = veneerIds.map((id) => hexToUnit(find(catalog.veneerColors, id).fill));
@@ -1926,6 +1941,7 @@ function pointSpec(style, wood, veneerIds, xWide, xTip, xLimit, windowed) {
     fill: hexToUnit(wood.id === "epoxy" ? state.epoxyColor : wood.fill),
     colorAt: wood.photo ? (x, angle) => paintWood(wood.photo, wood.fill, wood.grain || "straight", x, angle) : null,
     veneers,
+    bridged: Boolean(bridged) && veneers.length > 0 && style.count > 1,
   };
 }
 
@@ -2031,7 +2047,7 @@ function buildRenderScene() {
     capWood: find(catalog.woods, state.capWood),
   };
   const pointSpecs = [
-    pointSpec(points, inlay, veneerIds, layout.aJoint1, layout.point1, layout.ring0 - 0.05, state.windowedPoints),
+    pointSpec(points, inlay, veneerIds, layout.aJoint1, layout.point1, layout.ring0 - 0.05, state.windowedPoints, state.bridgedVeneers),
     ...sleeveSpecs(state, inlay, veneerIds, layout),
   ].filter(Boolean);
   pointSpecs.forEach((spec) => { spec.wood = inlay; });
@@ -2047,7 +2063,7 @@ function buttPhotoRadius(x, layout) {
 
 function colorOnButt(x, angle, parts, pointSpecs, radius, pixelInches, octaves) {
   for (const spec of pointSpecs) {
-    const hit = pointLayerAt(spec, x, angle, radius, octaves, pixelInches);
+    const hit = pointLayerAt(spec, x, angle, radius, octaves, pixelInches) || bridgeLayerAt(spec, x, angle, radius, octaves, pixelInches);
     if (!hit) continue;
     if (hit.cover >= 0.995) return hit;
     const surface = photoSurface(x, angle, parts, radius, pixelInches, octaves);
@@ -2138,6 +2154,55 @@ function rectLayerAt(spec, x, angle, radius, octaves, pixelInches) {
           best = { rgb: top.rgb, kind: top.kind, cover, lift: inside.lift };
         }
       }
+    }
+  }
+  if (!best) return null;
+  return { rgb: best.rgb, kind: best.kind, cover: best.cover };
+}
+
+function bridgeBand(spec) {
+  const dir = spec.x1 >= spec.x0 ? 1 : -1;
+  const depth = spec.veneers.length * VENEER_ALONG_IN;
+  return { dir, x0: spec.x0, x1: spec.x0 + dir * depth };
+}
+
+function bridgeLayerAt(spec, x, angle, radius, octaves, pixelInches) {
+  if (!spec.bridged || spec.shape === "rect" || !spec.veneers.length || spec.count < 2) return null;
+  const band = bridgeBand(spec);
+  const along = (x - band.x0) * band.dir;
+  const depth = spec.veneers.length * VENEER_ALONG_IN;
+  const featherIn = Math.max(0.0035, pixelInches || 0.01);
+  if (along < -featherIn || along > depth + featherIn) return null;
+  const baseHalf = spec.baseHalf || (spec.count >= 6 ? 0.22 : 0.3);
+  const outerHalf = baseHalf + spec.veneers.length * 0.055;
+  const step = (Math.PI * 2) / spec.count;
+  const start = Math.PI / 2;
+  let best = null;
+  for (let point = 0; point < spec.count; point += 1) {
+    const left = start + point * step + outerHalf;
+    const right = start + (point + 1) * step - outerHalf;
+    if (right <= left) continue;
+    let delta = angle - left;
+    delta %= Math.PI * 2;
+    if (delta < 0) delta += Math.PI * 2;
+    const gap = right - left;
+    if (delta > gap) continue;
+    for (let index = spec.veneers.length - 1; index >= 0; index -= 1) {
+      const layerDepth = (spec.veneers.length - index) * VENEER_ALONG_IN;
+      if (along > layerDepth + featherIn) continue;
+      const edge = Math.min(delta, gap - delta) * Math.max(radius, 0.05);
+      const alongEdge = Math.min(along, layerDepth - along);
+      const cover = Math.max(0, Math.min(1, Math.min(edge, alongEdge) / featherIn + 0.5));
+      const lift = 0.004 + index * 0.003;
+      if (!best || lift > best.lift) {
+        best = {
+          rgb: photoFinish(spec.veneers[index], x, angle, octaves),
+          kind: "veneer",
+          cover,
+          lift,
+        };
+      }
+      break;
     }
   }
   if (!best) return null;

@@ -555,6 +555,23 @@ function createCueView() {
         }
       }
     }
+    if (!rect && spec.bridged && spec.veneers.length && count > 1) {
+      const dir = spec.x1 >= spec.x0 ? 1 : -1;
+      const outerHalf = baseHalf + spec.veneers.length * 0.055;
+      const step = (Math.PI * 2) / count;
+      for (let point = 0; point < count; point += 1) {
+        const left = start + point * step + outerHalf;
+        const right = start + (point + 1) * step - outerHalf;
+        const gap = right - left;
+        if (gap <= 0.01) continue;
+        const center = (left + right) / 2;
+        for (let index = 0; index < spec.veneers.length; index += 1) {
+          const layerDepth = (spec.veneers.length - index) * 0.045;
+          const xEnd = spec.x0 + dir * layerDepth;
+          addWedge(data, build, mid, spec.x0, xEnd, center, gap / 2, gap / 2, 0.004 + index * 0.003, spec.veneers[index], null, null);
+        }
+      }
+    }
   }
 
   function addWedge(data, build, mid, x0, x1, center, half0, half1, lift, color, colorAt, widthIn) {

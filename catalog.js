@@ -98,9 +98,10 @@ window.CUE_CATALOG = {
     { id: "five", name: "Five points", count: 5, swatch: "#221c19" },
     { id: "six", name: "Six points", count: 6, swatch: "#221c19" },
   ],
-  /* Each point is $50. Each windowed point adds $50. Each rectangular sleeve inlay is $100. Each veneer is another $25 on that point or inlay. Sleeve veneers are half. */
+  /* Each point is $50. Each windowed point adds $50. Each bridged veneer adds $50. Each rectangular sleeve inlay is $100. Each veneer is another $25 on that point or inlay. Sleeve veneers are half. */
   pointEach: 50,
   windowedEach: 50,
+  bridgeEach: 50,
   rectEach: 100,
   veneerEach: 25,
   veneerCounts: [
