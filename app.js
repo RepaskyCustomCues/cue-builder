@@ -2270,23 +2270,27 @@ function windowWoodHalf(spec, x) {
   return baseHalf * (1 - t);
 }
 
-function windowVeneerOuter(spec, index, x) {
+function windowLayerHalf(spec, index, x) {
   const n = spec.veneers.length;
   const extra = (n - index) * 0.055;
-  const dir = spec.x1 >= spec.x0 ? 1 : -1;
-  const pastWood = (x - spec.x1) * dir >= 0;
-  if (!pastWood) return windowWoodHalf(spec, x) + extra;
-  const tip = spec.layerEnds[index];
-  const span = (tip - spec.x1) * dir;
-  if (!(span > 0)) return 0;
-  const t = ((x - spec.x1) * dir) / span;
-  if (t >= 1) return 0;
-  return extra * (1 - Math.max(0, t));
+  const baseHalf = spec.baseHalf || (spec.count >= 6 ? 0.22 : 0.3);
+  const xStart = spec.layerStarts ? spec.layerStarts[index] : spec.x0;
+  const xEnd = spec.layerEnds[index];
+  const span = xEnd - xStart;
+  if (!span) return 0;
+  const u = (x - xStart) / span;
+  if (u < 0 || u > 1) return 0;
+  return (baseHalf + extra) * (1 - u);
+}
+
+function windowVeneerOuter(spec, index, x) {
+  return windowLayerHalf(spec, index, x);
 }
 
 function windowVeneerInner(spec, index, x) {
-  if (index >= spec.veneers.length - 1) return windowWoodHalf(spec, x);
-  return windowVeneerOuter(spec, index + 1, x);
+  const woodHalf = windowWoodHalf(spec, x);
+  if (index >= spec.veneers.length - 1) return woodHalf;
+  return Math.max(woodHalf, windowVeneerOuter(spec, index + 1, x));
 }
 
 function windowTrimHalf(spec, along) {
