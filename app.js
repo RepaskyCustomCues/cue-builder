@@ -2063,7 +2063,9 @@ function buttPhotoRadius(x, layout) {
 
 function colorOnButt(x, angle, parts, pointSpecs, radius, pixelInches, octaves) {
   for (const spec of pointSpecs) {
-    const hit = pointLayerAt(spec, x, angle, radius, octaves, pixelInches) || bridgeLayerAt(spec, x, angle, radius, octaves, pixelInches);
+    const point = pointLayerAt(spec, x, angle, radius, octaves, pixelInches);
+    const bridge = bridgeLayerAt(spec, x, angle, radius, octaves, pixelInches);
+    const hit = bridge && (!point || (bridge.miter && point.kind === "veneer")) ? bridge : point;
     if (!hit) continue;
     if (hit.cover >= 0.995) return hit;
     const surface = photoSurface(x, angle, parts, radius, pixelInches, octaves);
@@ -2166,6 +2168,12 @@ function bridgeBand(spec) {
   return { dir, x0: spec.x0, x1: spec.x0 + dir * depth };
 }
 
+function bridgeMiterIn(spec, along, radius) {
+  const reach = Math.max(0, along);
+  const veneerIn = spec.veneers.length * 0.055 * Math.max(radius, 0.05);
+  return Math.min(reach, veneerIn);
+}
+
 function bridgeLayerAt(spec, x, angle, radius, octaves, pixelInches) {
   if (!spec.bridged || spec.shape === "rect" || !spec.veneers.length || spec.count < 2) return null;
   const band = bridgeBand(spec);
@@ -2177,6 +2185,8 @@ function bridgeLayerAt(spec, x, angle, radius, octaves, pixelInches) {
   const outerHalf = baseHalf + spec.veneers.length * 0.055;
   const step = (Math.PI * 2) / spec.count;
   const start = Math.PI / 2;
+  const radiusIn = Math.max(radius, 0.05);
+  const miterIn = bridgeMiterIn(spec, along, radiusIn);
   let best = null;
   for (let point = 0; point < spec.count; point += 1) {
     const left = start + point * step + outerHalf;
@@ -2184,13 +2194,26 @@ function bridgeLayerAt(spec, x, angle, radius, octaves, pixelInches) {
     if (right <= left) continue;
     let delta = angle - left;
     delta %= Math.PI * 2;
-    if (delta < 0) delta += Math.PI * 2;
+    if (delta > Math.PI) delta -= Math.PI * 2;
+    if (delta < -Math.PI) delta += Math.PI * 2;
     const gap = right - left;
-    if (delta > gap) continue;
+    const gapIn = gap * radiusIn;
+    const around = delta * radiusIn;
+    const leftIn = -around;
+    const rightIn = around - gapIn;
+    const inGap = around >= -featherIn && around <= gapIn + featherIn;
+    const inLeft = leftIn > 0 && leftIn <= miterIn + featherIn && along + featherIn >= leftIn;
+    const inRight = rightIn > 0 && rightIn <= miterIn + featherIn && along + featherIn >= rightIn;
+    if (!inGap && !inLeft && !inRight) continue;
     for (let index = spec.veneers.length - 1; index >= 0; index -= 1) {
       const layerDepth = (spec.veneers.length - index) * VENEER_ALONG_IN;
       if (along > layerDepth + featherIn) continue;
-      const edge = Math.min(delta, gap - delta) * Math.max(radius, 0.05);
+      const layerMiter = bridgeMiterIn(spec, Math.min(along, layerDepth), radiusIn);
+      const miter = inLeft || inRight;
+      if (miter && ((inLeft && leftIn > layerMiter + featherIn) || (inRight && rightIn > layerMiter + featherIn))) continue;
+      const edge = inGap
+        ? Math.min(around, gapIn - around)
+        : Math.min(miter ? (inLeft ? layerMiter - leftIn : layerMiter - rightIn) : 0, along - (inLeft ? leftIn : rightIn));
       const alongEdge = Math.min(along, layerDepth - along);
       const cover = Math.max(0, Math.min(1, Math.min(edge, alongEdge) / featherIn + 0.5));
       const lift = 0.004 + index * 0.003;
@@ -2200,13 +2223,14 @@ function bridgeLayerAt(spec, x, angle, radius, octaves, pixelInches) {
           kind: "veneer",
           cover,
           lift,
+          miter,
         };
       }
       break;
     }
   }
   if (!best) return null;
-  return { rgb: best.rgb, kind: best.kind, cover: best.cover };
+  return { rgb: best.rgb, kind: best.kind, cover: best.cover, miter: best.miter };
 }
 
 function pointLayerAt(spec, x, angle, radius, octaves, pixelInches) {

@@ -559,17 +559,50 @@ function createCueView() {
       const dir = spec.x1 >= spec.x0 ? 1 : -1;
       const outerHalf = baseHalf + spec.veneers.length * 0.055;
       const step = (Math.PI * 2) / count;
+      const veneerIn = spec.veneers.length * 0.055;
       for (let point = 0; point < count; point += 1) {
         const left = start + point * step + outerHalf;
         const right = start + (point + 1) * step - outerHalf;
-        const gap = right - left;
-        if (gap <= 0.01) continue;
-        const center = (left + right) / 2;
+        if (right - left <= 0.01) continue;
         for (let index = 0; index < spec.veneers.length; index += 1) {
           const layerDepth = (spec.veneers.length - index) * 0.045;
-          const xEnd = spec.x0 + dir * layerDepth;
-          addWedge(data, build, mid, spec.x0, xEnd, center, gap / 2, gap / 2, 0.004 + index * 0.003, spec.veneers[index], null, null);
+          addBridge(data, build, mid, spec.x0, dir, layerDepth, left, right, veneerIn, 0.0105, spec.veneers[index]);
         }
+      }
+    }
+  }
+
+  function addBridge(data, build, mid, x0, dir, depth, left, right, veneerHalf, lift, color) {
+    const along = 16;
+    const across = 10;
+    const grid = [];
+    for (let i = 0; i <= along; i += 1) {
+      const t = i / along;
+      const x = x0 + dir * depth * t;
+      const radius = Math.max(build.radiusAt(x), 0.05);
+      const miter = Math.min(depth * t, veneerHalf * radius) / radius;
+      const a0 = left - miter;
+      const a1 = right + miter;
+      const wr = (radius + lift) * INCH;
+      const wx = (x - mid) * INCH;
+      const row = [];
+      for (let j = 0; j <= across; j += 1) {
+        const angle = a0 + (a1 - a0) * (j / across);
+        const cos = Math.cos(angle);
+        const sin = Math.sin(angle);
+        row.push({
+          p: [wx, wr * cos, wr * sin],
+          n: [0, cos, sin],
+          c: color,
+          uv: [-1, 0],
+        });
+      }
+      grid.push(row);
+    }
+    for (let i = 0; i < along; i += 1) {
+      for (let j = 0; j < across; j += 1) {
+        pushTri(data, grid[i][j], grid[i][j + 1], grid[i + 1][j + 1]);
+        pushTri(data, grid[i][j], grid[i + 1][j + 1], grid[i + 1][j]);
       }
     }
   }
