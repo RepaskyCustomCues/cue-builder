@@ -2448,7 +2448,15 @@ function photoSurface(x, angle, parts, radius, pixelInches, octaves) {
 function photoRing(x, x0, x1, bands) {
   const hex = bandAt(x, x0, x1, bands);
   if (!hex) return null;
-  return { rgb: hexToUnit(hex), kind: "ring" };
+  const rgb = hexToUnit(hex);
+  const seam = Math.min(x - x0, x1 - x);
+  const lip = Math.max(0, 1 - seam / 0.02);
+  const shade = 1 - lip * 0.22;
+  return {
+    rgb: rgb.map((channel) => channel * shade),
+    kind: "ring",
+    nyShift: (x < (x0 + x1) * 0.5 ? -0.05 : 0.05) * lip,
+  };
 }
 
 function linenWeave(x, angle, radius, color) {
@@ -2598,9 +2606,9 @@ function photoWoodTone(light, mid, dark, sample, poreStrength) {
   const rgb = tone < 0.45
     ? dark.map((channel, index) => channel + (mid[index] - channel) * (tone / 0.45))
     : mid.map((channel, index) => channel + (light[index] - channel) * ((tone - 0.45) / 0.55));
-  const fiber = 0.84 + 0.16 * sample.fiber;
-  const pores = sample.pore > 0.74 ? 1 - poreStrength : 1;
-  const lines = 0.78 + 0.22 * (sample.vein ** 0.55);
+  const fiber = 0.88 + 0.12 * sample.fiber;
+  const pores = sample.pore > 0.78 ? 1 - poreStrength * 0.7 : 1;
+  const lines = 0.86 + 0.14 * (sample.vein ** 0.7);
   return rgb.map((channel) => (channel / 255) * fiber * pores * lines);
 }
 
@@ -2647,35 +2655,52 @@ const PHOTO_WOOD = {
 
 function exposePhoto(channel) {
   const value = Math.max(0, channel);
-  if (value < 0.82) return value;
-  return 0.82 + (1 - Math.exp(-(value - 0.82) * 2.4)) * 0.18;
+  const mapped = value / (value + 0.42);
+  return Math.min(1, mapped * 1.28);
 }
 
-function shadeButtPixel(rgb, ny, px, py, kind) {
+function woodBreakup(x, angle, radius) {
+  let along = (x / WOOD_ALONG_IN) % 1;
+  if (along < 0) along += 1;
+  let around = (angle * Math.max(radius, 0.05)) / WOOD_AROUND_IN;
+  around %= 1;
+  if (around < 0) around += 1;
+  return photoFbm(along * 16, around * 7, 4, 3, 2);
+}
+
+function shadeButtPixel(rgb, ny, px, py, kind, breakup) {
   const nz = Math.sqrt(Math.max(0, 1 - ny * ny));
-  const lightY = 0.79;
-  const lightZ = 0.61;
+  const lightY = 0.58;
+  const lightZ = 0.8;
   const lightLen = Math.hypot(lightY, lightZ);
-  const ndotl = Math.max(0, ny * (lightY / lightLen) + nz * (lightZ / lightLen));
-  const diffuse = 0.2 + 0.8 * (ndotl * 0.74 + 0.26) + Math.max(0, -ny) * 0.16;
-  const rough = { leather: 0.46, linen: 0.62, ring: 0.055, collar: 0.08, cap: 0.1, veneer: 0.13, wood: 0.14 }[kind] || 0.14;
-  const glossy = kind === "leather" || kind === "linen" ? 0.06 : kind === "ring" ? 0.78 : kind === "collar" ? 0.5 : kind === "cap" ? 0.42 : 0.36;
-  const wander = (photoNoise(px * 0.0035, 2.7, 9000, 4) - 0.5) * 0.22;
-  const flicker = 0.72 + 0.28 * photoNoise(px * 0.008, 8.1, 7000, 4);
-  const streak = Math.exp(-((ny - 0.4 - wander) ** 2) / (2 * rough * rough)) * flicker;
-  const ripple = 0.86 + 0.14 * photoNoise(px * 0.11, py * 0.035, 4096, 1024);
-  const fresnel = (1 - nz) ** 2.4;
-  const spec = streak * ripple * glossy + fresnel * (glossy * 0.35);
-  const bounce = Math.exp(-((ny + 0.62) ** 2) / 0.08) * glossy * 0.22;
-  const shadow = Math.max(0, 0.62 - ndotl);
-  let red = rgb[0] * diffuse * (1 - shadow * 0.05);
-  let green = rgb[1] * diffuse;
-  let blue = rgb[2] * diffuse * (1 + shadow * 0.09);
-  red += (spec + bounce) * (0.93 + rgb[0] * 0.12);
-  green += (spec + bounce) * (0.88 + rgb[1] * 0.08);
-  blue += (spec + bounce) * (0.78 + rgb[2] * 0.06);
-  const grit = (photoNoise(px * 0.42, py * 0.42, 8192, 8192) - 0.5) * 0.018;
-  return [exposePhoto(red + grit), exposePhoto(green + grit), exposePhoto(blue + grit * 0.85)];
+  const ndotl = Math.max(0, (ny * lightY + nz * lightZ) / lightLen);
+  const wrap = 0.34;
+  const diffuse = 0.18 + 0.7 * Math.max(0, (ndotl + wrap) / (1 + wrap)) + Math.max(0, -ny) * 0.08;
+  let rough = { leather: 0.52, linen: 0.66, ring: 0.04, collar: 0.065, cap: 0.085, veneer: 0.1, wood: 0.15 }[kind] || 0.15;
+  let glossy = kind === "leather" || kind === "linen" ? 0.05 : kind === "ring" ? 0.72 : kind === "collar" ? 0.48 : kind === "cap" ? 0.4 : kind === "veneer" ? 0.34 : 0.28;
+  if (breakup != null) {
+    rough *= 0.82 + breakup * 0.36;
+    glossy *= 0.62 + breakup * 0.5;
+  }
+  const halfY = lightY;
+  const halfZ = lightZ + lightLen;
+  const halfLen = Math.hypot(halfY, halfZ);
+  const ndoth = Math.max(0, (ny * halfY + nz * halfZ) / halfLen);
+  const specPower = Math.max(8, 2 / (rough * rough));
+  const spec = (ndoth ** specPower) * glossy;
+  const coat = kind === "wood" || kind === "veneer" || kind === "cap" ? (ndoth ** 64) * 0.16 : 0;
+  const fresnel = ((1 - nz) ** 2.6) * glossy * 0.22;
+  const limb = Math.max(0, (Math.abs(ny) - 0.78) / 0.22);
+  const grit = (photoNoise(px * 0.55, py * 0.55, 8192, 8192) - 0.5) * 0.012;
+  const metal = kind === "ring" || kind === "collar";
+  let red = rgb[0] * diffuse * (1 - limb * 0.16);
+  let green = rgb[1] * diffuse * (1 - limb * 0.18);
+  let blue = rgb[2] * diffuse * (1 - limb * 0.12) * 1.02;
+  const shine = spec + coat + fresnel;
+  red += shine * (metal ? 0.82 + rgb[0] * 0.18 : 0.9 + rgb[0] * 0.1);
+  green += shine * (metal ? 0.84 + rgb[1] * 0.16 : 0.9 + rgb[1] * 0.08);
+  blue += shine * (metal ? 0.86 + rgb[2] * 0.14 : 0.88 + rgb[2] * 0.08);
+  return [exposePhoto(red + grit), exposePhoto(green + grit), exposePhoto(blue + grit)];
 }
 
 function bindRenderView() {
@@ -2782,12 +2807,12 @@ function paintRenderView(draft) {
     const index = py * width * 4;
     const vignetteY = (py / height - 0.48) ** 2;
     for (let px = 0; px < width; px += 1) {
-      const paper = draft ? 0.5 : photoNoise(px * 0.018, py * 0.018, 6000, 6000);
-      const vignette = 1 - 0.22 * ((px / width - 0.5) ** 2 * 1.4 + vignetteY);
+      const paper = draft ? 0.5 : photoNoise(px * 0.012, py * 0.012, 6000, 6000);
+      const vignette = 1 - 0.1 * ((px / width - 0.5) ** 2 * 1.2 + vignetteY);
       const i = index + px * 4;
-      data[i] = (232 + (208 - 232) * t + (paper - 0.5) * 10) * vignette;
-      data[i + 1] = (224 + (198 - 224) * t + (paper - 0.5) * 8) * vignette;
-      data[i + 2] = (210 + (182 - 210) * t + (paper - 0.5) * 6) * vignette;
+      data[i] = (214 + (188 - 214) * t + (paper - 0.5) * 4) * vignette;
+      data[i + 1] = (216 + (190 - 216) * t + (paper - 0.5) * 4) * vignette;
+      data[i + 2] = (220 + (196 - 220) * t + (paper - 0.5) * 3) * vignette;
       data[i + 3] = 255;
     }
   }
@@ -2818,14 +2843,15 @@ function paintRenderView(draft) {
         const angle = Math.acos(Math.max(-1, Math.min(1, ny)));
         const sample = colorOnButt(x, angle, parts, pointSpecs, radius, pixelInches, octaves);
         const lit = Math.max(-1, Math.min(1, ny + (sample.nyShift || 0)));
-        const rgb = shadeButtPixel(sample.rgb, lit, px, py, sample.kind);
+        const breakup = sample.kind === "wood" ? woodBreakup(x, angle, radius) : null;
+        const rgb = shadeButtPixel(sample.rgb, lit, px, py, sample.kind, breakup);
         red = rgb[0] * 255;
         green = rgb[1] * 255;
         blue = rgb[2] * 255;
       } else if (yInch < 0) {
         const gap = Math.abs(yInch) - radius;
-        if (gap < 0 || gap > 0.46) continue;
-        const shade = (1 - gap / 0.46) ** 1.7 * 0.42;
+        if (gap < 0 || gap > 0.62) continue;
+        const shade = (1 - gap / 0.62) ** 1.55 * 0.36;
         const i = (py * width + px) * 4;
         red = data[i] * (1 - shade * 0.92);
         green = data[i + 1] * (1 - shade);
