@@ -272,18 +272,31 @@ a.tool-link {
 .legend {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 14px;
+  align-items: center;
+  gap: 6px;
   padding: 2px 8px 8px;
 }
 
-.legend button {
-  padding: 0;
-  border: 0;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.35);
-  background: transparent;
-  color: rgba(255, 255, 255, 0.78);
+.legend button,
+.legend a {
+  padding: 3px 8px;
+  border: 1px solid rgba(255, 255, 255, 0.38);
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.08);
+  color: rgba(255, 255, 255, 0.92);
   font: inherit;
+  font-size: 0.78rem;
+  line-height: 1.25;
+  text-decoration: none;
   cursor: pointer;
+}
+
+.legend button:hover,
+.legend a:hover,
+.legend button:focus-visible,
+.legend a:focus-visible {
+  border-color: rgba(255, 255, 255, 0.78);
+  background: rgba(255, 255, 255, 0.16);
 }
 
 #builder {
@@ -984,7 +997,8 @@ select[data-choice]:disabled { opacity: 0.45; }
   .stage-tools { flex-wrap: wrap; }
   .zoom-tools { display: flex; }
   .stage-tools button { padding: 10px 12px; }
-  .legend button { padding: 8px 0; }
+  .legend button,
+  .legend a { padding: 6px 8px; }
   .stage-woods { flex: none; height: auto; min-height: 0; overflow: hidden; }
   .wood-label { flex-direction: column; align-items: flex-start; gap: 2px; padding-bottom: 6px; }
   .wood-label .stage-caption { white-space: normal; overflow: visible; text-overflow: unset; }
