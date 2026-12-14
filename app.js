@@ -2204,10 +2204,19 @@ function bridgeLayerAt(spec, x, angle, radius, octaves, pixelInches) {
     const around = delta * radiusIn;
     const inGap = around >= -featherIn && around <= gapIn + featherIn;
     if (!inGap) continue;
-    const thickness = VENEER_ALONG_IN;
-    const slot = Math.min(spec.veneers.length - 1, Math.max(0, Math.floor(Math.max(0, along) / thickness)));
-    const index = spec.veneers.length - 1 - slot;
-    const edge = Math.min(around, gapIn - around);
+    const fromEdge = Math.min(Math.max(0, around), Math.max(0, gapIn - around)) / radiusIn;
+    const halfGap = gap / 2;
+    let index = spec.veneers.length - 1;
+    for (let band = 0; band < spec.veneers.length; band += 1) {
+      const band1 = band === spec.veneers.length - 1 ? halfGap : Math.min(halfGap, (band + 1) * 0.055);
+      if (fromEdge <= band1 || band === spec.veneers.length - 1) {
+        index = band;
+        break;
+      }
+    }
+    const band0 = index * 0.055;
+    const band1 = index === spec.veneers.length - 1 ? halfGap : Math.min(halfGap, band0 + 0.055);
+    const edge = Math.min(fromEdge - band0, band1 - fromEdge) * radiusIn;
     const endEdge = Math.min(along, depth - along);
     const cover = Math.max(0, Math.min(1, Math.min(edge, endEdge) / featherIn + 0.5));
     if (!best || cover > best.cover) {
@@ -2368,8 +2377,8 @@ function pointLayerAt(spec, x, angle, radius, octaves, pixelInches) {
     });
     for (const layer of layers) {
       const tStart = (layer.xStart - spec.x0) / span;
-      const ahead = span > 0 ? t >= tStart - 0.002 : t <= tStart + 0.002;
-      const towardTip = span > 0 ? t <= layer.tEnd : t >= layer.tEnd;
+      const ahead = t >= tStart - 0.002;
+      const towardTip = t <= layer.tEnd + 0.002;
       if (!ahead || !towardTip || layer.tEnd === tStart) {
         layer.half = 0;
       } else {

@@ -567,10 +567,15 @@ function createCueView() {
         const left = start + point * step + outerHalf;
         const right = start + (point + 1) * step - outerHalf;
         if (right - left <= 0.01) continue;
+        const halfGap = (right - left) / 2;
+        const depth = spec.veneers.length * 0.045;
         for (let index = 0; index < spec.veneers.length; index += 1) {
-          const far = (spec.veneers.length - index) * 0.045;
-          const near = far - 0.045;
-          addBridge(data, build, mid, spec.x0, dir, near, far, left, right, 0.0105 + index * 0.0004, spec.veneers[index]);
+          const band0 = index * 0.055;
+          if (band0 >= halfGap - 0.001) continue;
+          const band1 = index === spec.veneers.length - 1 ? halfGap : Math.min(halfGap, band0 + 0.055);
+          if (band1 - band0 <= 0.001) continue;
+          addBridge(data, build, mid, spec.x0, dir, 0, depth, left + band0, left + band1, 0.0105 + index * 0.0004, spec.veneers[index]);
+          addBridge(data, build, mid, spec.x0, dir, 0, depth, right - band1, right - band0, 0.0105 + index * 0.0004, spec.veneers[index]);
         }
       }
     }
