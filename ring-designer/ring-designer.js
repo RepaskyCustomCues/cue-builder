@@ -13,6 +13,10 @@ const design = loadDesign();
 const history = [];
 let lastSnapshot = "";
 let restoring = false;
+let isoZoom = 1;
+let isoPanX = 0;
+let isoPanY = 0;
+const ISO_ZOOM_MAX = 6;
 
 const countInput = document.getElementById("groove-count");
 const widthInput = document.getElementById("groove-width");
@@ -214,6 +218,7 @@ function bindControls() {
     design.showHidden = event.target.checked;
     publish();
   });
+  bindIsoZoom();
   leanInput.addEventListener("input", () => {
     selected().grooves.axisAngle = clampInt(leanInput.value, -45, 45);
     publish();
@@ -673,13 +678,29 @@ function exportStack() {
         spec: layerSpecText(layer, inlay),
       };
     }),
-    drawing: ["view-front", "view-top", "view-iso"].map((id) => sheetImage(id)),
+    drawing: fittedSheetImages(),
   };
 }
 
 function materialNote(material) {
   const kind = { fiber: "Fiber", wood: "Wood", metal: "Metal" }[material.kind] || "Material";
   return `${kind}, ${material.name.toLowerCase()}`;
+}
+
+function fittedSheetImages() {
+  const zoom = isoZoom;
+  const panX = isoPanX;
+  const panY = isoPanY;
+  isoZoom = 1;
+  isoPanX = 0;
+  isoPanY = 0;
+  paintIso(document.getElementById("view-iso"));
+  const drawing = ["view-front", "view-top", "view-iso"].map((id) => sheetImage(id));
+  isoZoom = zoom;
+  isoPanX = panX;
+  isoPanY = panY;
+  paintIso(document.getElementById("view-iso"));
+  return drawing;
 }
 
 function sheetImage(id) {
@@ -811,18 +832,105 @@ function paintTop(canvas, layer) {
   ctx.stroke();
 }
 
+function fitIsoScale(w, h, total, radius) {
+  return Math.min((w - 70) / (total * COS30 + radius * 2.4), (h - 64) / (radius * 2.5 + total * SIN30));
+}
+
+function isoOrigin(w, h, total, scale) {
+  return [
+    w * 0.46 - (total * scale * COS30) / 2 + isoPanX,
+    h * 0.58 + isoPanY,
+  ];
+}
+
+function syncIsoZoom() {
+  const fitted = isoZoom <= 1.001;
+  document.getElementById("iso-zoom-out").disabled = fitted;
+  document.getElementById("iso-zoom-fit").disabled = fitted;
+  document.getElementById("iso-zoom-in").disabled = isoZoom >= ISO_ZOOM_MAX - 0.001;
+  document.getElementById("view-iso").classList.toggle("is-zoomed", !fitted);
+}
+
 function paintIso(canvas) {
   const { ctx, w, h } = prep(canvas);
   clear(ctx, w, h);
   const total = design.layers.reduce((sum, layer) => sum + layer.thickness, 0);
   const radius = RING_OD / 2;
-  const scale = Math.min((w - 70) / (total * COS30 + radius * 2.4), (h - 64) / (radius * 2.5 + total * SIN30));
-  const origin = [w * 0.46 - (total * scale * COS30) / 2, h * 0.58];
+  const scale = fitIsoScale(w, h, total, radius) * isoZoom;
+  const origin = isoOrigin(w, h, total, scale);
   let x = -total / 2;
   design.layers.forEach((layer, index) => {
     drawIsoLayer(ctx, layer, x, x + layer.thickness, radius, origin, scale, index === design.layers.length - 1);
     x += layer.thickness;
   });
+  syncIsoZoom();
+}
+
+function zoomIsoAt(factor, cssX, cssY) {
+  const canvas = document.getElementById("view-iso");
+  const w = Math.max(1, canvas.clientWidth);
+  const h = Math.max(1, canvas.clientHeight);
+  const total = design.layers.reduce((sum, layer) => sum + layer.thickness, 0);
+  const fit = fitIsoScale(w, h, total, RING_OD / 2);
+  const next = Math.min(ISO_ZOOM_MAX, Math.max(1, isoZoom * factor));
+  if (Math.abs(next - isoZoom) < 0.001) return;
+  const scale = fit * isoZoom;
+  const origin = isoOrigin(w, h, total, scale);
+  const nextScale = fit * next;
+  const ratio = nextScale / scale;
+  const nextOriginX = cssX - (cssX - origin[0]) * ratio;
+  const nextOriginY = cssY - (cssY - origin[1]) * ratio;
+  isoZoom = next;
+  if (isoZoom <= 1.001) {
+    isoZoom = 1;
+    isoPanX = 0;
+    isoPanY = 0;
+  } else {
+    isoPanX = nextOriginX - (w * 0.46 - (total * nextScale * COS30) / 2);
+    isoPanY = nextOriginY - h * 0.58;
+  }
+  paintIso(canvas);
+}
+
+function bindIsoZoom() {
+  const canvas = document.getElementById("view-iso");
+  document.getElementById("iso-zoom-in").addEventListener("click", () => {
+    zoomIsoAt(1.25, canvas.clientWidth / 2, canvas.clientHeight / 2);
+  });
+  document.getElementById("iso-zoom-out").addEventListener("click", () => {
+    zoomIsoAt(0.8, canvas.clientWidth / 2, canvas.clientHeight / 2);
+  });
+  document.getElementById("iso-zoom-fit").addEventListener("click", () => {
+    isoZoom = 1;
+    isoPanX = 0;
+    isoPanY = 0;
+    paintIso(canvas);
+  });
+  canvas.addEventListener("wheel", (event) => {
+    event.preventDefault();
+    const rect = canvas.getBoundingClientRect();
+    zoomIsoAt(event.deltaY < 0 ? 1.12 : 1 / 1.12, event.clientX - rect.left, event.clientY - rect.top);
+  }, { passive: false });
+  let pan = null;
+  canvas.addEventListener("pointerdown", (event) => {
+    if (isoZoom <= 1 || event.button !== 0) return;
+    pan = { x: event.clientX, y: event.clientY };
+    canvas.classList.add("is-panning");
+    canvas.setPointerCapture(event.pointerId);
+  });
+  canvas.addEventListener("pointermove", (event) => {
+    if (!pan) return;
+    isoPanX += event.clientX - pan.x;
+    isoPanY += event.clientY - pan.y;
+    pan = { x: event.clientX, y: event.clientY };
+    paintIso(canvas);
+  });
+  const endPan = () => {
+    pan = null;
+    canvas.classList.remove("is-panning");
+  };
+  canvas.addEventListener("pointerup", endPan);
+  canvas.addEventListener("pointercancel", endPan);
 }
 
 function drawIsoLayer(ctx, layer, x0, x1, radius, origin, scale, showFace) {

@@ -5,7 +5,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Ring Designer · Repasky Custom Cues</title>
-  <link rel="stylesheet" href="styles.css?v=25">
+  <link rel="stylesheet" href="styles.css?v=26">
 </head>
 <body>
   <header class="page-header">
@@ -94,8 +94,15 @@
           <canvas id="view-top"></canvas>
         </figure>
         <figure class="iso">
-          <figcaption>3D isometric</figcaption>
-          <canvas id="view-iso"></canvas>
+          <figcaption>
+            <span>3D isometric</span>
+            <span class="iso-zoom" role="group" aria-label="Isometric zoom">
+              <button type="button" id="iso-zoom-out" aria-label="Zoom out" disabled>−</button>
+              <button type="button" id="iso-zoom-in" aria-label="Zoom in">+</button>
+              <button type="button" id="iso-zoom-fit" disabled>Fit</button>
+            </span>
+          </figcaption>
+          <canvas id="view-iso" aria-label="Isometric view of the ring stack. Scroll to zoom. Drag to move when zoomed."></canvas>
         </figure>
       </div>
       <footer class="titleblock">
@@ -134,6 +141,6 @@
   </main>
 
   <script src="materials.js?v=3"></script>
-  <script src="ring-designer.js?v=48"></script>
+  <script src="ring-designer.js?v=49"></script>
 </body>
 </html>

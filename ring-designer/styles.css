@@ -386,6 +386,35 @@ figcaption {
   text-transform: uppercase;
 }
 
+.iso figcaption {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.iso-zoom {
+  display: flex;
+  gap: 4px;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.iso-zoom button {
+  min-width: 32px;
+  padding: 2px 8px;
+  font-size: 0.92rem;
+}
+
+.iso-zoom button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+#view-iso { cursor: default; touch-action: none; }
+#view-iso.is-zoomed { cursor: grab; }
+#view-iso.is-panning { cursor: grabbing; }
+
 canvas {
   display: block;
   width: 100%;
