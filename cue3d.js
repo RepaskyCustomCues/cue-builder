@@ -563,20 +563,14 @@ function createCueView() {
       const dir = spec.x1 >= spec.x0 ? 1 : -1;
       const outerHalf = baseHalf + spec.veneers.length * 0.055;
       const step = (Math.PI * 2) / count;
-      const veneerIn = spec.veneers.length * 0.055;
-      const tip = spec.layerEnds && spec.layerEnds.length ? spec.layerEnds[0] : spec.x1;
-      const run = Math.max(0.01, Math.abs(tip - spec.x0));
-      const pointAngle = Math.atan((outerHalf * Math.max(build.radiusAt(spec.x0), 0.05)) / run);
-      const slope = Math.tan(Math.PI / 4 + pointAngle);
       for (let point = 0; point < count; point += 1) {
         const left = start + point * step + outerHalf;
         const right = start + (point + 1) * step - outerHalf;
         if (right - left <= 0.01) continue;
-        const fullDepth = spec.veneers.length * 0.045;
         for (let index = 0; index < spec.veneers.length; index += 1) {
           const far = (spec.veneers.length - index) * 0.045;
           const near = far - 0.045;
-          addBridge(data, build, mid, spec.x0, dir, near, far, fullDepth, left, right, veneerIn, slope, 0.0105 + index * 0.0004, spec.veneers[index]);
+          addBridge(data, build, mid, spec.x0, dir, near, far, left, right, 0.0105 + index * 0.0004, spec.veneers[index]);
         }
       }
     }
@@ -764,7 +758,7 @@ function createCueView() {
     }
   }
 
-  function addBridge(data, build, mid, x0, dir, near, far, fullDepth, left, right, veneerHalf, slope, lift, color) {
+  function addBridge(data, build, mid, x0, dir, near, far, left, right, lift, color) {
     const along = 8;
     const across = 10;
     const grid = [];
@@ -773,10 +767,8 @@ function createCueView() {
       const offset = near + (far - near) * t;
       const x = x0 + dir * offset;
       const radius = Math.max(build.radiusAt(x), 0.05);
-      const remain = Math.max(0, fullDepth - offset);
-      const miter = Math.min(remain * slope, veneerHalf * radius) / radius;
-      const a0 = left - miter;
-      const a1 = right + miter;
+      const a0 = left;
+      const a1 = right;
       const wr = (radius + lift) * INCH;
       const wx = (x - mid) * INCH;
       const row = [];
