@@ -2075,7 +2075,7 @@ function colorOnButt(x, angle, parts, pointSpecs, radius, pixelInches, octaves) 
   for (const spec of pointSpecs) {
     const point = pointLayerAt(spec, x, angle, radius, octaves, pixelInches);
     const bridge = bridgeLayerAt(spec, x, angle, radius, octaves, pixelInches);
-    const hit = bridge && (!point || (bridge.miter && point.kind === "veneer")) ? bridge : point;
+    const hit = bridge || point;
     if (!hit) continue;
     if (hit.cover >= 0.995) return hit;
     const surface = photoSurface(x, angle, parts, radius, pixelInches, octaves);
@@ -2172,6 +2172,16 @@ function rectLayerAt(spec, x, angle, radius, octaves, pixelInches) {
   return { rgb: best.rgb, kind: best.kind, cover: best.cover };
 }
 
+function bridgeEndHalf(spec, index, x) {
+  const n = spec.veneers.length;
+  const baseHalf = spec.baseHalf || (spec.count >= 6 ? 0.22 : 0.3);
+  const xStart = spec.layerStarts ? spec.layerStarts[index] : spec.x0;
+  const xEnd = spec.layerEnds ? spec.layerEnds[index] : spec.x1;
+  const span = xEnd - xStart;
+  const u = span ? (x - xStart) / span : 0;
+  return (baseHalf + (n - index) * 0.055) * (1 - Math.max(0, Math.min(1, u)));
+}
+
 function bridgeBand(spec) {
   const dir = spec.x1 >= spec.x0 ? 1 : -1;
   const depth = spec.veneers.length * VENEER_ALONG_IN;
@@ -2185,39 +2195,28 @@ function bridgeLayerAt(spec, x, angle, radius, octaves, pixelInches) {
   const depth = spec.veneers.length * VENEER_ALONG_IN;
   const featherIn = Math.max(0.0035, pixelInches || 0.01);
   if (along < -featherIn || along > depth + featherIn) return null;
-  const baseHalf = spec.baseHalf || (spec.count >= 6 ? 0.22 : 0.3);
-  const outerHalf = baseHalf + spec.veneers.length * 0.055;
   const step = (Math.PI * 2) / spec.count;
   const start = Math.PI / 2;
   const radiusIn = Math.max(radius, 0.05);
     let best = null;
   for (let point = 0; point < spec.count; point += 1) {
-    const left = start + point * step + outerHalf;
-    const right = start + (point + 1) * step - outerHalf;
-    if (right <= left) continue;
-    let delta = angle - left;
-    delta %= Math.PI * 2;
-    if (delta > Math.PI) delta -= Math.PI * 2;
-    if (delta < -Math.PI) delta += Math.PI * 2;
-    const gap = right - left;
-    const gapIn = gap * radiusIn;
-    const around = delta * radiusIn;
-    const inGap = around >= -featherIn && around <= gapIn + featherIn;
-    if (!inGap) continue;
-    const fromEdge = Math.min(Math.max(0, around), Math.max(0, gapIn - around)) / radiusIn;
-    const halfGap = gap / 2;
-    let index = spec.veneers.length - 1;
-    for (let band = 0; band < spec.veneers.length; band += 1) {
-      const band1 = band === spec.veneers.length - 1 ? halfGap : Math.min(halfGap, (band + 1) * 0.055);
-      if (fromEdge <= band1 || band === spec.veneers.length - 1) {
-        index = band;
-        break;
-      }
-    }
-    const band0 = index * 0.055;
-    const band1 = index === spec.veneers.length - 1 ? halfGap : Math.min(halfGap, band0 + 0.055);
-    const edge = Math.min(fromEdge - band0, band1 - fromEdge) * radiusIn;
-    const endEdge = Math.min(along, depth - along);
+    const slot = Math.min(spec.veneers.length - 1, Math.max(0, Math.floor(Math.max(0, along) / VENEER_ALONG_IN)));
+    const index = spec.veneers.length - 1 - slot;
+    const half = bridgeEndHalf(spec, index, x);
+    const leftCenter = start + point * step;
+    const rightCenter = leftCenter + step;
+    const bandLeft = leftCenter + half;
+    const bandRight = rightCenter - half;
+    if (bandRight - bandLeft <= 0.01) continue;
+    let bandDelta = angle - bandLeft;
+    bandDelta %= Math.PI * 2;
+    if (bandDelta > Math.PI) bandDelta -= Math.PI * 2;
+    if (bandDelta < -Math.PI) bandDelta += Math.PI * 2;
+    const bandGap = (bandRight - bandLeft) * radiusIn;
+    const bandAround = bandDelta * radiusIn;
+    if (bandAround < -featherIn || bandAround > bandGap + featherIn) continue;
+    const edge = Math.min(bandAround, bandGap - bandAround);
+    const endEdge = Math.min(along - slot * VENEER_ALONG_IN, (slot + 1) * VENEER_ALONG_IN - along);
     const cover = Math.max(0, Math.min(1, Math.min(edge, endEdge) / featherIn + 0.5));
     if (!best || cover > best.cover) {
       best = {

@@ -567,15 +567,10 @@ function createCueView() {
         const left = start + point * step + outerHalf;
         const right = start + (point + 1) * step - outerHalf;
         if (right - left <= 0.01) continue;
-        const halfGap = (right - left) / 2;
-        const depth = spec.veneers.length * 0.045;
         for (let index = 0; index < spec.veneers.length; index += 1) {
-          const band0 = index * 0.055;
-          if (band0 >= halfGap - 0.001) continue;
-          const band1 = index === spec.veneers.length - 1 ? halfGap : Math.min(halfGap, band0 + 0.055);
-          if (band1 - band0 <= 0.001) continue;
-          addBridge(data, build, mid, spec.x0, dir, 0, depth, left + band0, left + band1, 0.0105 + index * 0.0004, spec.veneers[index]);
-          addBridge(data, build, mid, spec.x0, dir, 0, depth, right - band1, right - band0, 0.0105 + index * 0.0004, spec.veneers[index]);
+          const far = (spec.veneers.length - index) * 0.045;
+          const near = far - 0.045;
+          addBridge(data, build, mid, spec, point, index, dir, near, far, 0.0105 + index * 0.0004, spec.veneers[index]);
         }
       }
     }
@@ -763,17 +758,31 @@ function createCueView() {
     }
   }
 
-  function addBridge(data, build, mid, x0, dir, near, far, left, right, lift, color) {
+  function bridgeEndHalf(spec, index, x) {
+    const n = spec.veneers.length;
+    const baseHalf = spec.baseHalf || (spec.count >= 6 ? 0.22 : 0.3);
+    const xStart = spec.layerStarts ? spec.layerStarts[index] : spec.x0;
+    const xEnd = spec.layerEnds ? spec.layerEnds[index] : spec.x1;
+    const span = xEnd - xStart;
+    const u = span ? (x - xStart) / span : 0;
+    return (baseHalf + (n - index) * 0.055) * (1 - Math.max(0, Math.min(1, u)));
+  }
+
+  function addBridge(data, build, mid, spec, point, index, dir, near, far, lift, color) {
     const along = 8;
     const across = 10;
     const grid = [];
+    const step = (Math.PI * 2) / spec.count;
+    const leftCenter = Math.PI / 2 + point * step;
+    const rightCenter = leftCenter + step;
     for (let i = 0; i <= along; i += 1) {
       const t = i / along;
       const offset = near + (far - near) * t;
-      const x = x0 + dir * offset;
+      const x = spec.x0 + dir * offset;
       const radius = Math.max(build.radiusAt(x), 0.05);
-      const a0 = left;
-      const a1 = right;
+      const half = bridgeEndHalf(spec, index, x);
+      const a0 = leftCenter + half;
+      const a1 = rightCenter - half;
       const wr = (radius + lift) * INCH;
       const wx = (x - mid) * INCH;
       const row = [];
