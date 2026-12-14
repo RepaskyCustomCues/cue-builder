@@ -2674,11 +2674,31 @@ function woodBreakup(x, angle, radius) {
   return photoFbm(along * 16, around * 7, 4, 3, 2);
 }
 
+const PHOTO_LIGHT_Y = 0.58;
+const PHOTO_LIGHT_Z = 0.8;
+
+function photoLight() {
+  const lightLen = Math.hypot(PHOTO_LIGHT_Y, PHOTO_LIGHT_Z);
+  const halfY = PHOTO_LIGHT_Y;
+  const halfZ = PHOTO_LIGHT_Z + lightLen;
+  const halfLen = Math.hypot(halfY, halfZ);
+  return {
+    lightY: PHOTO_LIGHT_Y,
+    lightZ: PHOTO_LIGHT_Z,
+    lightLen,
+    halfY,
+    halfZ,
+    halfLen,
+    highlightNy: halfY / halfLen,
+  };
+}
+
 function shadeButtPixel(rgb, ny, px, py, kind, breakup) {
   const nz = Math.sqrt(Math.max(0, 1 - ny * ny));
-  const lightY = 0.58;
-  const lightZ = 0.8;
-  const lightLen = Math.hypot(lightY, lightZ);
+  const light = photoLight();
+  const lightY = light.lightY;
+  const lightZ = light.lightZ;
+  const lightLen = light.lightLen;
   const ndotl = Math.max(0, (ny * lightY + nz * lightZ) / lightLen);
   const wrap = 0.34;
   const diffuse = 0.18 + 0.7 * Math.max(0, (ndotl + wrap) / (1 + wrap)) + Math.max(0, -ny) * 0.08;
@@ -2689,9 +2709,9 @@ function shadeButtPixel(rgb, ny, px, py, kind, breakup) {
     rough *= 0.82 + breakup * 0.36;
     glossy *= 0.62 + breakup * 0.5;
   }
-  const halfY = lightY;
-  const halfZ = lightZ + lightLen;
-  const halfLen = Math.hypot(halfY, halfZ);
+  const halfY = light.halfY;
+  const halfZ = light.halfZ;
+  const halfLen = light.halfLen;
   const ndoth = Math.max(0, (ny * halfY + nz * halfZ) / halfLen);
   const specPower = Math.max(8, 2 / (rough * rough));
   const spec = (ndoth ** specPower) * glossy;
@@ -2713,7 +2733,19 @@ function copperRgb(rgb) {
   return rgb[0] > 0.55 && rgb[1] < 0.55 && rgb[2] < 0.32 && rgb[0] > rgb[1] + 0.18;
 }
 
+function copperHighlightNy(ny) {
+  const highlight = photoLight().highlightNy;
+  const authored = 0.46;
+  if (ny <= highlight) {
+    const t = (ny + 1) / (highlight + 1);
+    return -1 + t * (authored + 1);
+  }
+  const t = (ny - highlight) / (1 - highlight);
+  return authored + t * (1 - authored);
+}
+
 function shadeCopper(ny, px, py) {
+  ny = copperHighlightNy(Math.max(-1, Math.min(1, ny)));
   const stops = [
     [-1, [18, 5, 2]],
     [-0.74, [64, 16, 7]],
@@ -2748,12 +2780,10 @@ function shadeCopper(ny, px, py) {
 function shadeMetal(rgb, ny, px, py) {
   if (copperRgb(rgb)) return shadeCopper(ny, px, py);
   const nz = Math.sqrt(Math.max(0, 1 - ny * ny));
-  const lightY = 0.52;
-  const lightZ = 0.85;
-  const lightLen = Math.hypot(lightY, lightZ);
-  const halfY = lightY;
-  const halfZ = lightZ + lightLen;
-  const halfLen = Math.hypot(halfY, halfZ);
+  const light = photoLight();
+  const halfY = light.halfY;
+  const halfZ = light.halfZ;
+  const halfLen = light.halfLen;
   const ndoth = Math.max(0, (ny * halfY + nz * halfZ) / halfLen);
   const reflectY = 2 * nz * ny;
   const sky = reflectY >= 0 ? 0.7 + 0.45 * reflectY : 0.16 + 0.3 * (1 + reflectY);
@@ -2761,7 +2791,7 @@ function shadeMetal(rgb, ny, px, py) {
   const glint = ndoth ** 220;
   const edge = (1 - nz) ** 1.6;
   const turned = 0.96 + 0.04 * photoNoise(px * 0.15, py * 2.4, 4096, 2048);
-  const level = (sky * 0.72 + key * 0.62 + glint * 0.8 + edge * 0.16) * turned;
+  const level = (sky * 0.38 + key * 0.95 + glint * 1.1 + edge * 0.12) * turned;
   return rgb.map((channel, index) => exposePhoto(channel * level * (index === 2 ? 1.03 : index === 0 ? 0.99 : 1)));
 }
 
