@@ -2786,7 +2786,11 @@ function shadeMetal(rgb, ny, px, py) {
   const halfLen = light.halfLen;
   const ndoth = Math.max(0, (ny * halfY + nz * halfZ) / halfLen);
   const reflectY = 2 * nz * ny;
-  const sky = reflectY >= 0 ? 0.7 + 0.45 * reflectY : 0.16 + 0.3 * (1 + reflectY);
+  const skyUp = 0.7 + 0.45 * Math.max(0, reflectY);
+  const skyDown = 0.16 + 0.3 * (1 + Math.min(0, reflectY));
+  const horizon = Math.max(0, Math.min(1, (reflectY + 0.28) / 0.56));
+  const skyBlend = horizon * horizon * (3 - 2 * horizon);
+  const sky = skyDown + (skyUp - skyDown) * skyBlend;
   const key = ndoth ** 90;
   const glint = ndoth ** 220;
   const edge = (1 - nz) ** 1.6;
