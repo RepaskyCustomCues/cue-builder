@@ -236,8 +236,8 @@ label.sheet-option input { width: auto; grid-column: auto; }
 }
 
 .material-tray {
-  flex: 0 0 32%;
-  min-height: 232px;
+  flex: 0 0 auto;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -266,14 +266,14 @@ label.sheet-option input { width: auto; grid-column: auto; }
 }
 
 #materials {
-  flex: 1 1 auto;
+  flex: 0 0 auto;
   min-height: 0;
   display: flex;
   flex-direction: column;
 }
 
 .material-tray .material-group {
-  flex: 1 1 0;
+  flex: 0 0 auto;
   min-height: 0;
   display: flex;
   flex-direction: column;
@@ -285,7 +285,7 @@ label.sheet-option input { width: auto; grid-column: auto; }
 .material-tiles {
   display: flex;
   gap: 4px;
-  flex: 1 1 auto;
+  flex: 0 0 auto;
   min-height: 0;
 }
 
@@ -297,9 +297,9 @@ label.sheet-option input { width: auto; grid-column: auto; }
   flex: 1 1 0;
   width: 0;
   height: auto;
-  align-self: stretch;
+  align-self: auto;
   min-width: 0;
-  min-height: 52px;
+  min-height: 0;
   padding: 0;
   overflow: hidden;
   border: 1px solid var(--line);
@@ -324,13 +324,13 @@ label.sheet-option input { width: auto; grid-column: auto; }
 }
 
 .material-tile .tile-name {
-  position: absolute;
+  position: relative;
   z-index: 1;
-  inset: 0;
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 4px 5px;
+  width: 100%;
+  padding: 2px 5px;
   font-size: 0.72rem;
   font-weight: 600;
   line-height: 1.15;
@@ -342,7 +342,7 @@ label.sheet-option input { width: auto; grid-column: auto; }
 .material-tile[aria-pressed="true"] {
   background: var(--card);
   color: #fff;
-  box-shadow: inset 0 0 0 3px #fff, inset 0 0 0 5px #1c2430;
+  box-shadow: inset 0 0 0 2px #fff, inset 0 0 0 3px #1c2430;
 }
 
 .sheet {
@@ -527,8 +527,8 @@ canvas {
   .sheet { display: block; }
   #materials { display: block; }
   .material-tray .material-group { display: block; flex: none; }
-  .material-tiles { flex-wrap: wrap; height: auto; min-height: 56px; }
-  .material-tile { flex: 1 1 96px; width: auto; min-height: 56px; }
+  .material-tiles { flex-wrap: wrap; height: auto; min-height: 0; }
+  .material-tile { flex: 1 1 96px; width: auto; min-height: 0; }
   .views { display: grid; grid-template-columns: 1fr; grid-template-rows: none; }
   figure { display: block; }
   canvas { height: 240px; flex: none; }
