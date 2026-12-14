@@ -572,9 +572,11 @@ function createCueView() {
         const left = start + point * step + outerHalf;
         const right = start + (point + 1) * step - outerHalf;
         if (right - left <= 0.01) continue;
+        const fullDepth = spec.veneers.length * 0.045;
         for (let index = 0; index < spec.veneers.length; index += 1) {
-          const layerDepth = (spec.veneers.length - index) * 0.045;
-          addBridge(data, build, mid, spec.x0, dir, layerDepth, left, right, veneerIn, slope, 0.0105, spec.veneers[index]);
+          const far = (spec.veneers.length - index) * 0.045;
+          const near = far - 0.045;
+          addBridge(data, build, mid, spec.x0, dir, near, far, fullDepth, left, right, veneerIn, slope, 0.0105 + index * 0.0004, spec.veneers[index]);
         }
       }
     }
@@ -762,15 +764,17 @@ function createCueView() {
     }
   }
 
-  function addBridge(data, build, mid, x0, dir, depth, left, right, veneerHalf, slope, lift, color) {
-    const along = 16;
+  function addBridge(data, build, mid, x0, dir, near, far, fullDepth, left, right, veneerHalf, slope, lift, color) {
+    const along = 8;
     const across = 10;
     const grid = [];
     for (let i = 0; i <= along; i += 1) {
       const t = i / along;
-      const x = x0 + dir * depth * t;
+      const offset = near + (far - near) * t;
+      const x = x0 + dir * offset;
       const radius = Math.max(build.radiusAt(x), 0.05);
-      const miter = Math.min(depth * (1 - t) * slope, veneerHalf * radius) / radius;
+      const remain = Math.max(0, fullDepth - offset);
+      const miter = Math.min(remain * slope, veneerHalf * radius) / radius;
       const a0 = left - miter;
       const a1 = right + miter;
       const wr = (radius + lift) * INCH;

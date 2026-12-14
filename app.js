@@ -2228,29 +2228,23 @@ function bridgeLayerAt(spec, x, angle, radius, octaves, pixelInches) {
     const inLeft = leftIn > 0 && leftIn <= miterIn + featherIn;
     const inRight = rightIn > 0 && rightIn <= miterIn + featherIn;
     if (!inGap && !inLeft && !inRight) continue;
-    for (let index = spec.veneers.length - 1; index >= 0; index -= 1) {
-      const layerDepth = (spec.veneers.length - index) * VENEER_ALONG_IN;
-      if (along > layerDepth + featherIn) continue;
-      const layerRemain = Math.max(0, layerDepth - along);
-      const layerMiter = bridgeMiterIn(spec, layerRemain, radiusIn);
-      const miter = inLeft || inRight;
-      if (miter && ((inLeft && leftIn > layerMiter + featherIn) || (inRight && rightIn > layerMiter + featherIn))) continue;
-      const edge = inGap
-        ? Math.min(around, gapIn - around)
-        : (inLeft ? layerMiter - leftIn : layerMiter - rightIn);
-      const alongEdge = Math.min(along, layerDepth - along);
-      const cover = Math.max(0, Math.min(1, Math.min(edge, alongEdge) / featherIn + 0.5));
-      const lift = 0.004 + index * 0.003;
-      if (!best || lift > best.lift) {
-        best = {
-          rgb: photoFinish(spec.veneers[index], x, angle, octaves),
-          kind: "veneer",
-          cover,
-          lift,
-          miter,
-        };
-      }
-      break;
+    const thickness = VENEER_ALONG_IN;
+    const slot = Math.min(spec.veneers.length - 1, Math.max(0, Math.floor(Math.max(0, along) / thickness)));
+    const index = spec.veneers.length - 1 - slot;
+    const miter = inLeft || inRight;
+    const edge = inGap
+      ? Math.min(around, gapIn - around)
+      : (inLeft ? miterIn - leftIn : miterIn - rightIn);
+    const endEdge = Math.min(along, depth - along);
+    const cover = Math.max(0, Math.min(1, Math.min(edge, endEdge) / featherIn + 0.5));
+    if (!best || cover > best.cover) {
+      best = {
+        rgb: photoFinish(spec.veneers[index], x, angle, octaves),
+        kind: "veneer",
+        cover,
+        lift: 0.004 + index * 0.003,
+        miter,
+      };
     }
   }
   if (!best || best.cover <= 0) return null;
