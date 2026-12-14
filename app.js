@@ -2715,16 +2715,18 @@ function copperRgb(rgb) {
 
 function shadeCopper(ny, px, py) {
   const stops = [
-    [-1, [36, 10, 5]],
-    [-0.7, [92, 28, 12]],
-    [-0.32, [168, 68, 30]],
-    [0.02, [208, 104, 44]],
-    [0.2, [236, 156, 82]],
-    [0.34, [255, 224, 168]],
-    [0.46, [255, 250, 232]],
-    [0.6, [246, 186, 104]],
-    [0.8, [196, 92, 38]],
-    [1, [108, 40, 16]],
+    [-1, [18, 5, 2]],
+    [-0.74, [64, 16, 7]],
+    [-0.34, [142, 46, 16]],
+    [0.02, [198, 74, 24]],
+    [0.18, [230, 112, 40]],
+    [0.3, [255, 196, 112]],
+    [0.38, [255, 236, 188]],
+    [0.46, [255, 255, 246]],
+    [0.54, [255, 228, 168]],
+    [0.66, [214, 104, 36]],
+    [0.84, [132, 42, 14]],
+    [1, [52, 14, 6]],
   ];
   let rgb = stops[stops.length - 1][1];
   for (let i = 1; i < stops.length; i += 1) {
@@ -2735,8 +2737,12 @@ function shadeCopper(ny, px, py) {
       break;
     }
   }
-  const polish = 0.97 + 0.03 * photoNoise(px * 0.2, py * 2.8, 4096, 2048);
-  return rgb.map((channel) => Math.min(1, (channel / 255) * polish));
+  const glint = Math.exp(-((ny - 0.46) ** 2) / (2 * 0.038 ** 2));
+  const polish = 0.985 + 0.015 * photoNoise(px * 0.35, py * 3.2, 4096, 2048);
+  return rgb.map((channel, index) => {
+    const shine = Math.min(255, channel + glint * (index === 2 ? 16 : 28));
+    return Math.min(1, (shine / 255) * polish);
+  });
 }
 
 function shadeMetal(rgb, ny, px, py) {
