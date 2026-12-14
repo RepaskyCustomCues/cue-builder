@@ -2454,9 +2454,15 @@ function photoRing(x, x0, x1, bands) {
   const shade = 1 - lip * 0.22;
   return {
     rgb: rgb.map((channel) => channel * shade),
-    kind: "ring",
+    kind: metalBand(hex) ? "metal" : "ring",
     nyShift: (x < (x0 + x1) * 0.5 ? -0.05 : 0.05) * lip,
   };
+}
+
+function metalBand(hex) {
+  return hex === "#d9dee2" || hex === "#8e979e" || hex === "#c5c9ce" || hex === "#c5ccd1"
+    || hex === "#c6a15a" || hex === "#c9a24e" || hex === "#b87333" || hex === "#b86a3d"
+    || hex === "#e4e7ea";
 }
 
 function linenWeave(x, angle, radius, color) {
@@ -2676,8 +2682,9 @@ function shadeButtPixel(rgb, ny, px, py, kind, breakup) {
   const ndotl = Math.max(0, (ny * lightY + nz * lightZ) / lightLen);
   const wrap = 0.34;
   const diffuse = 0.18 + 0.7 * Math.max(0, (ndotl + wrap) / (1 + wrap)) + Math.max(0, -ny) * 0.08;
-  let rough = { leather: 0.52, linen: 0.66, ring: 0.04, collar: 0.065, cap: 0.085, veneer: 0.1, wood: 0.15 }[kind] || 0.15;
-  let glossy = kind === "leather" || kind === "linen" ? 0.05 : kind === "ring" ? 0.72 : kind === "collar" ? 0.48 : kind === "cap" ? 0.4 : kind === "veneer" ? 0.34 : 0.28;
+  if (kind === "metal" || kind === "collar") return shadeMetal(rgb, ny, px, py);
+  let rough = { leather: 0.52, linen: 0.66, ring: 0.04, cap: 0.085, veneer: 0.1, wood: 0.15 }[kind] || 0.15;
+  let glossy = kind === "leather" || kind === "linen" ? 0.05 : kind === "ring" ? 0.55 : kind === "cap" ? 0.4 : kind === "veneer" ? 0.34 : 0.28;
   if (breakup != null) {
     rough *= 0.82 + breakup * 0.36;
     glossy *= 0.62 + breakup * 0.5;
@@ -2692,15 +2699,33 @@ function shadeButtPixel(rgb, ny, px, py, kind, breakup) {
   const fresnel = ((1 - nz) ** 2.6) * glossy * 0.22;
   const limb = Math.max(0, (Math.abs(ny) - 0.78) / 0.22);
   const grit = (photoNoise(px * 0.55, py * 0.55, 8192, 8192) - 0.5) * 0.012;
-  const metal = kind === "ring" || kind === "collar";
   let red = rgb[0] * diffuse * (1 - limb * 0.16);
   let green = rgb[1] * diffuse * (1 - limb * 0.18);
   let blue = rgb[2] * diffuse * (1 - limb * 0.12) * 1.02;
   const shine = spec + coat + fresnel;
-  red += shine * (metal ? 0.82 + rgb[0] * 0.18 : 0.9 + rgb[0] * 0.1);
-  green += shine * (metal ? 0.84 + rgb[1] * 0.16 : 0.9 + rgb[1] * 0.08);
-  blue += shine * (metal ? 0.86 + rgb[2] * 0.14 : 0.88 + rgb[2] * 0.08);
+  red += shine * (0.9 + rgb[0] * 0.1);
+  green += shine * (0.9 + rgb[1] * 0.08);
+  blue += shine * (0.88 + rgb[2] * 0.08);
   return [exposePhoto(red + grit), exposePhoto(green + grit), exposePhoto(blue + grit)];
+}
+
+function shadeMetal(rgb, ny, px, py) {
+  const nz = Math.sqrt(Math.max(0, 1 - ny * ny));
+  const lightY = 0.52;
+  const lightZ = 0.85;
+  const lightLen = Math.hypot(lightY, lightZ);
+  const halfY = lightY;
+  const halfZ = lightZ + lightLen;
+  const halfLen = Math.hypot(halfY, halfZ);
+  const ndoth = Math.max(0, (ny * halfY + nz * halfZ) / halfLen);
+  const reflectY = 2 * nz * ny;
+  const sky = reflectY >= 0 ? 0.7 + 0.45 * reflectY : 0.16 + 0.3 * (1 + reflectY);
+  const key = ndoth ** 90;
+  const glint = ndoth ** 220;
+  const edge = (1 - nz) ** 1.6;
+  const turned = 0.96 + 0.04 * photoNoise(px * 0.15, py * 2.4, 4096, 2048);
+  const level = (sky * 0.72 + key * 0.62 + glint * 0.8 + edge * 0.16) * turned;
+  return rgb.map((channel, index) => exposePhoto(channel * level * (index === 2 ? 1.03 : index === 0 ? 0.99 : 1)));
 }
 
 function bindRenderView() {
@@ -3431,5 +3456,8 @@ function ringFacetCount(layer) {
 
 function customRingPhoto(hit, angle, radius) {
   const hex = layerFaceColor(hit.layer, angle, hit, radius);
-  return { rgb: hexToUnit(hex), kind: "ring" };
+  const inlay = hit.layer.inlayFill && hex === hit.layer.inlayFill;
+  const metal = inlay ? metalBand(hex) : hit.layer.kind === "metal";
+  const wood = !inlay && hit.layer.kind === "wood";
+  return { rgb: hexToUnit(hex), kind: metal ? "metal" : wood ? "wood" : "ring" };
 }
