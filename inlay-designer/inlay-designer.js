@@ -11,16 +11,14 @@ const VENEER_ALONG = 0.045;
 const VENEER_AROUND = 0.035;
 const MAX_STACKS = 8;
 const catalog = window.CUE_CATALOG || { points: [], woods: [], inlays: [], veneerColors: [], buttProfiles: [] };
-const SECTIONS = ["sleeve", "points", "forearm", "handle"];
+const SECTIONS = ["sleeve", "forearm", "handle"];
 const SECTION_LABELS = {
   sleeve: "Butt sleeve",
-  points: "Points",
   forearm: "Forearm",
   handle: "Handle",
 };
 const SECTION_NOTES = {
   sleeve: "Inlays sit in the butt sleeve wood.",
-  points: "Inlays sit inside each point wedge.",
   forearm: "Inlays sit on the forearm wood between the points.",
   handle: "Inlays sit on the handle wood when there is no wrap.",
 };
@@ -487,7 +485,7 @@ function featureCountFor(sectionId, cue) {
   if (sectionId === "sleeve" && sleeveHasPointFeatures(cue)) {
     return pointCountFor(cue.sleevePoints);
   }
-  if (sectionId === "forearm" || sectionId === "points") {
+  if (sectionId === "forearm") {
     return pointCountFor(cue.points);
   }
   return 0;
@@ -495,10 +493,6 @@ function featureCountFor(sectionId, cue) {
 
 function placementRule(sectionId) {
   const cue = cueContext();
-  if (sectionId === "points" && cueHasForearmPoints(cue)) {
-    const count = Math.max(1, featureCountFor("points", cue));
-    return { count, angleOffset: 0, lockCount: true, mode: "in" };
-  }
   if (sectionId === "forearm" && cueHasForearmPoints(cue)) {
     const count = Math.max(1, featureCountFor("forearm", cue));
     return { count, angleOffset: Math.PI / count, lockCount: true, mode: "between" };
@@ -521,10 +515,6 @@ function sectionNoteFor(sectionId) {
       return "Showing the current butt sleeve with its points. Inlays sit centered between the points.";
     }
     return "Showing the current butt sleeve wood. Add dots or strips on this sleeve.";
-  }
-  if (sectionId === "points") {
-    if (!cueHasForearmPoints(cue)) return "This cue has a plain forearm. Choose forearm points in Cue Forge to place inlays in the points.";
-    return "Place inlays centered in each forearm point. Count matches the number of points.";
   }
   if (sectionId === "forearm") {
     if (cueHasForearmPoints(cue)) return "Showing the current forearm with its points. Inlays sit centered between the points.";
@@ -620,16 +610,6 @@ function featureBounds(sectionId) {
       wood: cue.handleWood,
     };
   }
-  if (sectionId === "points") {
-    return {
-      x0: layout.aJoint1,
-      x1: layout.point1,
-      length: Math.max(0.5, layout.point1 - layout.aJoint1),
-      kind: "points",
-      wood: cue.pointWood,
-      bodyWood: cue.butt,
-    };
-  }
   return {
     x0: layout.aJoint1,
     x1: layout.ring0,
@@ -653,7 +633,6 @@ function bindControls() {
       const section = button.dataset.section;
       const cue = cueContext();
       if (section === "handle" && wrapBlocksHandle()) return;
-      if (section === "points" && !cueHasForearmPoints(cue)) return;
       const changed = design.section !== section;
       design.section = section;
       if (changed && SectionView && SectionView.resetView) SectionView.resetView();
@@ -1249,7 +1228,6 @@ function publish() {
   const cue = cueContext();
   if (design.section === "handle" && wrapBlocksHandle()) design.section = "sleeve";
   if (!SECTIONS.includes(design.section)) design.section = "sleeve";
-  if (design.section === "points" && !cueHasForearmPoints(cue)) design.section = "forearm";
   fitPattern(design.section);
   const current = snapshot();
   if (!restoring && lastSnapshot && lastSnapshot !== current) {
@@ -1263,13 +1241,11 @@ function publish() {
   const pattern = activePattern();
   const rule = placementRule(design.section);
   const blocked = wrapBlocksHandle();
-  const noPoints = !cueHasForearmPoints(cue);
   document.getElementById("handle-block").hidden = !blocked;
   for (const button of document.querySelectorAll("[data-section]")) {
     const section = button.dataset.section;
     button.setAttribute("aria-pressed", String(section === design.section));
-    const disable = (section === "handle" && blocked) || (section === "points" && noPoints);
-    button.disabled = disable;
+    button.disabled = section === "handle" && blocked;
   }
   document.getElementById("section-note").textContent = sectionNoteFor(design.section);
   document.getElementById("view-caption").textContent = `${SECTION_LABELS[design.section]} · 3D`;
@@ -1343,7 +1319,6 @@ function copyTargetSections() {
   return SECTIONS.filter((id) => {
     if (id === design.section) return false;
     if (id === "handle" && blocked) return false;
-    if (id === "points" && !cueHasForearmPoints(cue)) return false;
     return true;
   });
 }
@@ -1599,7 +1574,7 @@ function componentPointSpecs(sectionId, cue, layout, radiusAt) {
       );
       if (spec) specs.push(spec);
     }
-  } else if (sectionId === "forearm" || sectionId === "points") {
+  } else if (sectionId === "forearm") {
     if (forearmStyle && forearmStyle.count) {
       const spec = makePointSpec(
         forearmStyle,
@@ -1621,7 +1596,6 @@ function componentPointSpecs(sectionId, cue, layout, radiusAt) {
 function viewSpan(sectionId, cue, layout) {
   if (sectionId === "sleeve") return { x0: layout.sleeve0, x1: layout.sleeve1 };
   if (sectionId === "handle") return { x0: layout.wrap0, x1: layout.wrap1 };
-  if (sectionId === "points") return { x0: layout.aJoint1, x1: Math.max(layout.point1, layout.aJoint1 + 1) };
   return { x0: layout.aJoint1, x1: layout.ring0 };
 }
 
