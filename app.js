@@ -2107,7 +2107,9 @@ function buttPhotoRadius(x, layout) {
 }
 
 function colorOnButt(x, angle, parts, pointSpecs, radius, pixelInches, octaves) {
-  for (const spec of pointSpecs) {
+  // Decorative inlays win over points, windows, and sleeve features.
+  const ordered = [...pointSpecs].sort((a, b) => Number(!!b.decorative) - Number(!!a.decorative));
+  for (const spec of ordered) {
     const point = pointLayerAt(spec, x, angle, radius, octaves, pixelInches);
     const bridge = bridgeLayerAt(spec, x, angle, radius, octaves, pixelInches);
     const hit = bridge || point;
@@ -2148,7 +2150,8 @@ function capLogo(x, angle, radius, layout) {
 
 function rectLayerAt(spec, x, angle, radius, octaves, pixelInches) {
   const feather = Math.max(0.0035, (pixelInches || 0.01) / Math.max(radius, 0.05));
-  const start = Math.PI / 2;
+  const start = Math.PI / 2 + (Number(spec.angleOffset) || 0);
+  const baseLift = spec.decorative ? 0.028 : 0.004;
   let best = null;
   for (let point = 0; point < spec.count; point += 1) {
     const center = start + point * (Math.PI * 2 / spec.count);
@@ -2158,13 +2161,13 @@ function rectLayerAt(spec, x, angle, radius, octaves, pixelInches) {
       rgb,
       extraIn: (spec.veneers.length - index) * (spec.veneerAroundIn || VENEER_AROUND_IN),
       pad: spec.layerPads ? spec.layerPads[index] : (spec.veneers.length - index) * VENEER_ALONG_IN,
-      lift: 0.004 + index * 0.003,
+      lift: baseLift + index * 0.003,
     }));
     layers.push({
       wood: true,
       extraIn: 0,
       pad: 0,
-      lift: 0.004 + spec.veneers.length * 0.003 + 0.003,
+      lift: baseLift + spec.veneers.length * 0.003 + 0.003,
     });
     const visible = layers.filter((layer) => {
       const x0 = spec.x0 - layer.pad;
@@ -2380,7 +2383,37 @@ function windowLayerAt(spec, x, angle, radius, octaves, pixelInches) {
   return { rgb: best.rgb, kind: best.kind, cover: best.cover };
 }
 
+function dotLayerAt(spec, x, angle, radius, octaves, pixelInches) {
+  const diameter = Number(spec.diameter) || Math.abs((spec.x1 || 0) - (spec.x0 || 0)) || 0.078;
+  const rad = Math.max(0.02, diameter / 2);
+  const cx = Number.isFinite(Number(spec.center))
+    ? Number(spec.center)
+    : ((Number(spec.x0) || 0) + (Number(spec.x1) || 0)) / 2;
+  const feather = Math.max(0.0035, (pixelInches || 0.01) / Math.max(radius, 0.05));
+  const start = Math.PI / 2 + (Number(spec.angleOffset) || 0);
+  let best = null;
+  for (let point = 0; point < spec.count; point += 1) {
+    const center = start + point * (Math.PI * 2 / spec.count);
+    let delta = Math.abs(angle - center) % (Math.PI * 2);
+    if (delta > Math.PI) delta = Math.PI * 2 - delta;
+    const around = delta * Math.max(radius, 0.05);
+    const along = x - cx;
+    const dist = Math.hypot(along, around);
+    if (dist > rad + feather) continue;
+    const cover = Math.max(0, Math.min(1, (rad - dist) / feather + 0.5));
+    const rgb = spec.fill
+      ? photoFinish(spec.fill, x, angle, octaves)
+      : photoWoodRgb(spec.wood, x, angle, radius, octaves);
+    if (!best || cover > best.cover) {
+      best = { rgb, kind: "inlay", cover, lift: 0.03 };
+    }
+  }
+  if (!best) return null;
+  return { rgb: best.rgb, kind: best.kind, cover: best.cover };
+}
+
 function pointLayerAt(spec, x, angle, radius, octaves, pixelInches) {
+  if (spec.shape === "dot") return dotLayerAt(spec, x, angle, radius, octaves, pixelInches);
   if (spec.shape === "rect") return rectLayerAt(spec, x, angle, radius, octaves, pixelInches);
   if (spec.windowed) return windowLayerAt(spec, x, angle, radius, octaves, pixelInches);
   const span = spec.x1 - spec.x0;

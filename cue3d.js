@@ -513,7 +513,11 @@ function createCueView(target) {
     addFlatCap(data, rings[0], build, -1);
     if (build.flatEnd) addFlatCap(data, rings[rings.length - 1], build, 1);
     else addCap(data, rings[rings.length - 1], build, 1);
-    if (build.points) for (const spec of build.points) addPoints(data, build, mid, spec);
+    if (build.points) {
+      // Decorative inlays draw last and sit above points, windows, and sleeve features.
+      const ordered = [...build.points].sort((a, b) => Number(!!a.decorative) - Number(!!b.decorative));
+      for (const spec of ordered) addPoints(data, build, mid, spec);
+    }
     return new Float32Array(data);
   }
 
@@ -629,16 +633,17 @@ function createCueView(target) {
     const count = spec.count;
     const rect = spec.shape === "rect";
     const baseHalf = spec.baseHalf || (count >= 6 ? 0.22 : 0.3);
+    const baseLift = spec.decorative ? 0.028 : 0.004;
     const layers = (spec.veneers || []).map((color, index) => ({
       color,
       extra: (spec.veneers.length - index) * 0.055,
-      lift: 0.004 + index * 0.003,
+      lift: baseLift + index * 0.003,
     }));
     layers.push({
       color: spec.fill,
       colorAt: spec.colorAt,
       extra: 0,
-      lift: 0.004 + (spec.veneers || []).length * 0.003 + 0.003,
+      lift: baseLift + (spec.veneers || []).length * 0.003 + 0.003,
     });
     const start = Math.PI / 2 + (Number(spec.angleOffset) || 0);
     for (let point = 0; point < count; point += 1) {
@@ -919,7 +924,7 @@ function createCueView(target) {
     const cx = Number.isFinite(Number(spec.center))
       ? Number(spec.center)
       : ((Number(spec.x0) || 0) + (Number(spec.x1) || 0)) / 2;
-    const lift = 0.006;
+    const lift = spec.decorative ? 0.03 : 0.006;
     const start = Math.PI / 2 + (Number(spec.angleOffset) || 0);
     const rings = 7;
     const slices = 24;
