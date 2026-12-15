@@ -490,8 +490,13 @@ function paintView() {
     if (pattern.shape === "round") {
       const cy = oy + pattern.along * mapH;
       const r = Math.max(minDot, (pattern.diameter / 2) * scale);
+      const px = wrapX(cx, ox, mapW);
       ctx.beginPath();
-      ctx.arc(wrapX(cx, ox, mapW), cy, r, 0, Math.PI * 2);
+      ctx.arc(px, cy, r + 2, 0, Math.PI * 2);
+      ctx.fillStyle = "rgba(255,255,255,0.85)";
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(px, cy, r, 0, Math.PI * 2);
       fillInlay(ctx, material);
       ctx.lineWidth = 2;
       ctx.strokeStyle = "#111";
@@ -499,10 +504,15 @@ function paintView() {
     } else {
       const half = (pattern.length / 2) * scale;
       const cy = oy + pattern.along * mapH;
-      const stripW = Math.max(4, STRIP_WIDTH * scale);
+      const stripW = Math.max(6, STRIP_WIDTH * scale);
       const y0 = Math.max(oy + EDGE_CLEAR * scale, cy - half);
       const y1 = Math.min(oy + mapH - EDGE_CLEAR * scale, cy + half);
-      roundedStrip(ctx, wrapX(cx, ox, mapW) - stripW / 2, y0, stripW, Math.max(2, y1 - y0));
+      const px = wrapX(cx, ox, mapW) - stripW / 2;
+      const ph = Math.max(4, y1 - y0);
+      roundedStrip(ctx, px - 2, y0 - 2, stripW + 4, ph + 4);
+      ctx.fillStyle = "rgba(255,255,255,0.85)";
+      ctx.fill();
+      roundedStrip(ctx, px, y0, stripW, ph);
       fillInlay(ctx, material);
       ctx.lineWidth = 1.5;
       ctx.strokeStyle = "#111";
@@ -632,21 +642,7 @@ function roundedStrip(ctx, x, y, w, h) {
 }
 
 function fillInlay(ctx, material) {
-  if (!material) {
-    ctx.fillStyle = "#221c19";
-    ctx.fill();
-    return;
-  }
-  if (material.kind === "wood") {
-    const pattern = ctx.createPattern(woodSwatch(material), "repeat");
-    ctx.fillStyle = pattern || material.fill;
-  } else {
-    const grad = ctx.createLinearGradient(0, 0, 40, 20);
-    grad.addColorStop(0, "#ffffff");
-    grad.addColorStop(0.35, material.fill);
-    grad.addColorStop(1, "#555555");
-    ctx.fillStyle = grad;
-  }
+  ctx.fillStyle = material && material.fill ? material.fill : "#221c19";
   ctx.fill();
 }
 
