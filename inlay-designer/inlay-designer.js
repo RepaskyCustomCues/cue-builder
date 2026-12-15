@@ -457,13 +457,14 @@ function paintView() {
   clear(ctx, w, h);
   const feature = featureBounds(design.section);
   const pattern = activePattern();
-  const margin = 28;
-  const worldW = feature.length;
-  const worldH = Math.PI * 2 * feature.radius;
-  const fit = Math.min((w - margin * 2) / worldW, (h - margin * 2) / worldH);
+  const margin = 36;
+  /* Around the cue runs left-right so angular spacing reads clearly. */
+  const worldAround = Math.PI * 2 * feature.radius;
+  const worldAlong = feature.length;
+  const fit = Math.min((w - margin * 2) / worldAround, (h - margin * 2) / worldAlong);
   const scale = fit * viewZoom;
-  const mapW = worldW * scale;
-  const mapH = worldH * scale;
+  const mapW = worldAround * scale;
+  const mapH = worldAlong * scale;
   const ox = (w - mapW) / 2 + viewPanX;
   const oy = (h - mapH) / 2 + viewPanY;
 
@@ -481,27 +482,29 @@ function paintView() {
 
   const material = materialById(pattern.material);
   const angles = inlayAngles(pattern.count);
+  const minDot = 7;
   for (const angle of angles) {
-    const cy = oy + ((Math.PI / 2 - angle + Math.PI * 4) % (Math.PI * 2)) / (Math.PI * 2) * mapH;
+    const around = ((Math.PI / 2 - angle + Math.PI / pattern.count + Math.PI * 4) % (Math.PI * 2)) / (Math.PI * 2);
+    const cx = ox + around * mapW;
     if (feature.kind === "sectors" && !angleInSector(angle, feature)) continue;
     if (pattern.shape === "round") {
-      const cx = ox + pattern.along * mapW;
-      const r = (pattern.diameter / 2) * scale;
+      const cy = oy + pattern.along * mapH;
+      const r = Math.max(minDot, (pattern.diameter / 2) * scale);
       ctx.beginPath();
-      ctx.arc(cx, wrapY(cy, oy, mapH), r, 0, Math.PI * 2);
+      ctx.arc(wrapX(cx, ox, mapW), cy, r, 0, Math.PI * 2);
       fillInlay(ctx, material);
-      ctx.lineWidth = 1.25;
+      ctx.lineWidth = 2;
       ctx.strokeStyle = "#111";
       ctx.stroke();
     } else {
       const half = (pattern.length / 2) * scale;
-      const cx = ox + pattern.along * mapW;
-      const stripH = STRIP_WIDTH * scale;
-      const x0 = Math.max(ox + EDGE_CLEAR * scale, cx - half);
-      const x1 = Math.min(ox + mapW - EDGE_CLEAR * scale, cx + half);
-      roundedStrip(ctx, x0, wrapY(cy, oy, mapH) - stripH / 2, x1 - x0, stripH);
+      const cy = oy + pattern.along * mapH;
+      const stripW = Math.max(4, STRIP_WIDTH * scale);
+      const y0 = Math.max(oy + EDGE_CLEAR * scale, cy - half);
+      const y1 = Math.min(oy + mapH - EDGE_CLEAR * scale, cy + half);
+      roundedStrip(ctx, wrapX(cx, ox, mapW) - stripW / 2, y0, stripW, Math.max(2, y1 - y0));
       fillInlay(ctx, material);
-      ctx.lineWidth = 1;
+      ctx.lineWidth = 1.5;
       ctx.strokeStyle = "#111";
       ctx.stroke();
     }
@@ -515,10 +518,10 @@ function paintView() {
   syncViewZoom();
 }
 
-function wrapY(y, oy, mapH) {
-  let next = y;
-  while (next < oy) next += mapH;
-  while (next > oy + mapH) next -= mapH;
+function wrapX(x, ox, mapW) {
+  let next = x;
+  while (next < ox) next += mapW;
+  while (next > ox + mapW) next -= mapW;
   return next;
 }
 
@@ -545,37 +548,37 @@ function drawSectors(ctx, ox, oy, mapW, mapH, feature) {
   const step = (Math.PI * 2) / feature.count;
   for (let i = 0; i < feature.count; i += 1) {
     const center = start + i * step;
-    const y = oy + ((Math.PI / 2 - center + Math.PI * 4) % (Math.PI * 2)) / (Math.PI * 2) * mapH;
-    const half = feature.sectorHalf / (Math.PI * 2) * mapH;
-    ctx.fillStyle = "rgba(34, 28, 25, 0.08)";
+    const x = ox + ((Math.PI / 2 - center + Math.PI * 4) % (Math.PI * 2)) / (Math.PI * 2) * mapW;
+    const half = feature.sectorHalf / (Math.PI * 2) * mapW;
+    ctx.fillStyle = "rgba(34, 28, 25, 0.1)";
     if (design.section === "points") {
       ctx.beginPath();
-      ctx.moveTo(ox, wrapY(y - half, oy, mapH));
-      ctx.lineTo(ox + mapW, wrapY(y, oy, mapH));
-      ctx.lineTo(ox, wrapY(y + half, oy, mapH));
+      ctx.moveTo(wrapX(x - half, ox, mapW), oy);
+      ctx.lineTo(wrapX(x, ox, mapW), oy + mapH);
+      ctx.lineTo(wrapX(x + half, ox, mapW), oy);
       ctx.closePath();
       ctx.fill();
-      ctx.strokeStyle = "rgba(17,17,17,0.35)";
+      ctx.strokeStyle = "rgba(17,17,17,0.4)";
       ctx.lineWidth = 1;
       ctx.stroke();
     } else {
-      const top = wrapY(y - half, oy, mapH);
-      ctx.fillRect(ox, top, mapW, half * 2);
-      ctx.strokeStyle = "rgba(17,17,17,0.35)";
-      ctx.strokeRect(ox + 0.5, top + 0.5, mapW - 1, half * 2 - 1);
+      const left = wrapX(x - half, ox, mapW);
+      ctx.fillRect(left, oy, half * 2, mapH);
+      ctx.strokeStyle = "rgba(17,17,17,0.4)";
+      ctx.strokeRect(left + 0.5, oy + 0.5, half * 2 - 1, mapH - 1);
     }
   }
 }
 
 function drawEdgeGuides(ctx, ox, oy, mapW, mapH, feature) {
-  const clear = EDGE_CLEAR * (mapW / feature.length);
+  const clear = EDGE_CLEAR * (mapH / feature.length);
   ctx.setLineDash([4, 4]);
-  ctx.strokeStyle = "rgba(17,17,17,0.35)";
+  ctx.strokeStyle = "rgba(17,17,17,0.4)";
   ctx.beginPath();
-  ctx.moveTo(ox + clear, oy);
-  ctx.lineTo(ox + clear, oy + mapH);
-  ctx.moveTo(ox + mapW - clear, oy);
-  ctx.lineTo(ox + mapW - clear, oy + mapH);
+  ctx.moveTo(ox, oy + clear);
+  ctx.lineTo(ox + mapW, oy + clear);
+  ctx.moveTo(ox, oy + mapH - clear);
+  ctx.lineTo(ox + mapW, oy + mapH - clear);
   ctx.stroke();
   ctx.setLineDash([]);
 }
@@ -585,17 +588,17 @@ function drawWoodGrain(ctx, ox, oy, mapW, mapH, sectionId) {
   ctx.beginPath();
   ctx.rect(ox, oy, mapW, mapH);
   ctx.clip();
-  for (let i = 0; i < 18; i += 1) {
-    const x = ox + ((i + 0.4) / 18) * mapW;
-    ctx.strokeStyle = i % 3 === 0 ? "rgba(120, 90, 50, 0.12)" : "rgba(90, 70, 40, 0.07)";
+  for (let i = 0; i < 22; i += 1) {
+    const y = oy + ((i + 0.35) / 22) * mapH;
+    ctx.strokeStyle = i % 3 === 0 ? "rgba(120, 90, 50, 0.14)" : "rgba(90, 70, 40, 0.08)";
     ctx.lineWidth = i % 4 === 0 ? 2 : 1;
     ctx.beginPath();
-    ctx.moveTo(x, oy);
-    ctx.bezierCurveTo(x + 6, oy + mapH * 0.35, x - 8, oy + mapH * 0.65, x + 2, oy + mapH);
+    ctx.moveTo(ox, y);
+    ctx.bezierCurveTo(ox + mapW * 0.35, y + 5, ox + mapW * 0.65, y - 6, ox + mapW, y + 2);
     ctx.stroke();
   }
-  ctx.fillStyle = "rgba(255,255,255,0.18)";
-  ctx.fillRect(ox, oy, mapW, mapH * 0.08);
+  ctx.fillStyle = "rgba(255,255,255,0.16)";
+  ctx.fillRect(ox, oy, mapW * 0.08, mapH);
   ctx.restore();
   void sectionId;
 }
@@ -603,14 +606,14 @@ function drawWoodGrain(ctx, ox, oy, mapW, mapH, sectionId) {
 function drawAxisLabels(ctx, ox, oy, mapW, mapH, feature) {
   ctx.fillStyle = "#241c15";
   ctx.font = "12px Georgia, serif";
-  ctx.fillText("Along the cue →", ox, oy - 8);
+  ctx.fillText("Around the cue →", ox, Math.max(14, oy - 10));
   ctx.save();
-  ctx.translate(ox - 10, oy + mapH / 2);
+  ctx.translate(Math.max(14, ox - 12), oy + mapH / 2);
   ctx.rotate(-Math.PI / 2);
-  ctx.fillText("Around the cue", 0, 0);
+  ctx.fillText("Along the cue", 0, 0);
   ctx.restore();
   ctx.font = "11px Georgia, serif";
-  ctx.fillText(`${feature.length.toFixed(2)} in`, ox + mapW - 54, oy + mapH + 16);
+  ctx.fillText(`${feature.length.toFixed(2)} in long`, ox, Math.min(oy + mapH + 18, ctx.canvas.clientHeight - 6));
 }
 
 function roundedStrip(ctx, x, y, w, h) {
