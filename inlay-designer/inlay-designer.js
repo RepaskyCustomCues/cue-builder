@@ -60,7 +60,7 @@ function blankPattern(id) {
 
 function blankStack(firstId) {
   const item = blankPattern(firstId || 1);
-  return { selectedId: item.id, items: [item] };
+  return { selectedId: item.id, along: 0.5, gaps: [], items: [item] };
 }
 
 function loadDesign() {
@@ -92,23 +92,70 @@ function loadDesign() {
 function migrateSectionStack(saved, sectionId, nextId) {
   const fromStacks = saved.stacks && saved.stacks[sectionId];
   if (fromStacks && Array.isArray(fromStacks.items) && fromStacks.items.length) {
-    const items = fromStacks.items.map((raw) => {
-      const item = normalizePattern({ ...raw, id: raw.id || nextId++ }, sectionId);
-      nextId = Math.max(nextId, item.id + 1);
-      return item;
-    });
+    const items = fromStacks.items
+      .map((raw) => {
+        const item = normalizePattern({ ...raw, id: raw.id || nextId++ }, sectionId);
+        nextId = Math.max(nextId, item.id + 1);
+        return item;
+      })
+      .sort((a, b) => a.along - b.along || a.id - b.id);
     const selectedId = items.some((item) => item.id === fromStacks.selectedId)
       ? fromStacks.selectedId
       : items[0].id;
-    return { stack: fitStack({ selectedId, items }, sectionId), nextId };
+    const gaps = normalizeGaps(fromStacks.gaps, items.length, items, sectionId);
+    const along = Number.isFinite(Number(fromStacks.along))
+      ? Number(fromStacks.along)
+      : stackCenterFromItems(items, sectionId);
+    return { stack: fitStack({ selectedId, along, gaps, items }, sectionId), nextId };
   }
   const legacy = saved.patterns && saved.patterns[sectionId];
   if (legacy && !Array.isArray(legacy) && typeof legacy === "object") {
     const item = normalizePattern({ ...legacy, id: nextId++ }, sectionId);
-    return { stack: fitStack({ selectedId: item.id, items: [item] }, sectionId), nextId };
+    return {
+      stack: fitStack({ selectedId: item.id, along: item.along, gaps: [], items: [item] }, sectionId),
+      nextId,
+    };
   }
   const item = blankPattern(nextId++);
-  return { stack: fitStack({ selectedId: item.id, items: [normalizePattern(item, sectionId)] }, sectionId), nextId };
+  return {
+    stack: fitStack({
+      selectedId: item.id,
+      along: 0.5,
+      gaps: [],
+      items: [normalizePattern(item, sectionId)],
+    }, sectionId),
+    nextId,
+  };
+}
+
+function stackCenterFromItems(items, sectionId) {
+  if (!items.length) return 0.5;
+  const first = itemExtent(items[0], sectionId);
+  const last = itemExtent(items[items.length - 1], sectionId);
+  const span = Math.max(featureBounds(sectionId).length, 0.05);
+  return clampNum(((first.x0 + last.x1) / 2) / span, 0, 1, 0.5);
+}
+
+function normalizeGaps(rawGaps, itemCount, items, sectionId) {
+  const needed = Math.max(0, itemCount - 1);
+  const gaps = [];
+  for (let i = 0; i < needed; i += 1) {
+    let value = Array.isArray(rawGaps) ? Number(rawGaps[i]) : NaN;
+    if (!Number.isFinite(value) && items && items[i] && items[i + 1]) {
+      value = outsideEdgeGap(itemExtent(items[i], sectionId), itemExtent(items[i + 1], sectionId));
+    }
+    gaps.push(clampNum(value, GAP_CLEAR, 12, Math.max(GAP_CLEAR, 0.05)));
+  }
+  return gaps.map((gap) => Math.round(gap * 1000) / 1000);
+}
+
+function stackLengthInches(items, gaps) {
+  let total = 0;
+  for (let i = 0; i < items.length; i += 1) {
+    total += axialHalf(items[i]) * 2;
+    if (i < gaps.length) total += Math.max(GAP_CLEAR, gaps[i]);
+  }
+  return total;
 }
 
 function inlayBodyRadius(sectionId, along) {
@@ -218,207 +265,74 @@ function outsideEdgeGap(a, b) {
   return a.x1 < b.x1 ? a.x0 - b.x1 : b.x0 - a.x1;
 }
 
-function edgesTooClose(a, b) {
-  return outsideEdgeGap(a, b) + 1e-9 < GAP_CLEAR;
-}
-
-function subtractIntervals(bounds, forbidden) {
-  let allowed = [[bounds[0], bounds[1]]];
-  const blocks = forbidden
-    .map(([a, b]) => [Math.min(a, b), Math.max(a, b)])
-    .sort((a, b) => a[0] - b[0]);
-  for (const [lo, hi] of blocks) {
-    const next = [];
-    for (const [a, b] of allowed) {
-      if (hi <= a || lo >= b) {
-        next.push([a, b]);
-        continue;
-      }
-      if (lo > a) next.push([a, Math.min(b, lo)]);
-      if (hi < b) next.push([Math.max(a, hi), b]);
-    }
-    allowed = next.filter(([a, b]) => b - a > 1e-6);
-  }
-  return allowed;
-}
-
 function shrinkItemToHalf(item, half) {
   const size = Math.max(0.05, half * 2);
   if (item.shape === "strip") item.length = Math.round(size * 100) / 100;
   else item.diameter = nearest(size, DOT_DIAMETERS, 0.05);
 }
 
-function clampItemAlong(item, sectionId, items) {
-  const feature = featureBounds(sectionId);
-  const span = Math.max(feature.length, 0.05);
-  let half = axialHalf(item);
-  let minC = EDGE_CLEAR + half;
-  let maxC = span - EDGE_CLEAR - half;
-  while (maxC < minC - 1e-6 && half > 0.025) {
-    half = Math.max(0.025, half - 0.01);
-    shrinkItemToHalf(item, half);
-    half = axialHalf(item);
-    minC = EDGE_CLEAR + half;
-    maxC = span - EDGE_CLEAR - half;
-  }
-  if (maxC < minC) {
-    item.along = 0.5;
-    return item;
-  }
-  // Forbidden centers keep at least GAP_CLEAR between outside edges.
-  const forbidden = [];
-  for (const other of items) {
-    if (other.id === item.id) continue;
-    const extent = itemExtent(other, sectionId);
-    forbidden.push([
-      extent.x1 + GAP_CLEAR + half,
-      extent.x0 - GAP_CLEAR - half,
-    ].sort((a, b) => a - b));
-  }
-  let allowed = subtractIntervals([minC, maxC], forbidden);
-  const desired = clampNum(item.along * span, minC, maxC, (minC + maxC) / 2);
-  if (!allowed.length) {
-    // Shrink until an outside-edge gap of GAP_CLEAR fits, then pack near desired.
-    while (!allowed.length && half > 0.025) {
-      half = Math.max(0.025, half - 0.005);
-      shrinkItemToHalf(item, half);
-      half = axialHalf(item);
-      minC = EDGE_CLEAR + half;
-      maxC = span - EDGE_CLEAR - half;
-      if (maxC < minC) break;
-      const again = [];
-      for (const other of items) {
-        if (other.id === item.id) continue;
-        const extent = itemExtent(other, sectionId);
-        again.push([
-          extent.x1 + GAP_CLEAR + half,
-          extent.x0 - GAP_CLEAR - half,
-        ].sort((a, b) => a - b));
-      }
-      allowed = subtractIntervals([minC, maxC], again);
-    }
-  }
-  if (!allowed.length) {
-    // Last resort: place just after the nearest neighbor with a full edge gap.
-    const others = items
-      .filter((other) => other.id !== item.id)
-      .map((other) => itemExtent(other, sectionId))
-      .sort((a, b) => a.center - b.center);
-    let center = desired;
-    for (const extent of others) {
-      if (center + half + GAP_CLEAR > extent.x0 && center - half < extent.x1 + GAP_CLEAR) {
-        center = extent.x1 + GAP_CLEAR + half;
-      }
-    }
-    center = Math.min(maxC, Math.max(minC, center));
-    item.along = Math.round((center / span) * 10000) / 10000;
-    return item;
-  }
-  let best = allowed[0][0];
-  let bestDist = Infinity;
-  for (const [lo, hi] of allowed) {
-    const pick = Math.min(hi, Math.max(lo, desired));
-    const dist = Math.abs(pick - desired);
-    if (dist < bestDist) {
-      bestDist = dist;
-      best = pick;
-    }
-  }
-  item.along = Math.round((best / span) * 10000) / 10000;
-  return item;
-}
-
-function setAlongFromCenter(item, center, span) {
-  item.along = Math.round((center / span) * 10000) / 10000;
-}
-
-function packStackGaps(items, sectionId) {
-  const span = Math.max(featureBounds(sectionId).length, 0.05);
-  const ordered = [...items].sort((a, b) => a.along - b.along || a.id - b.id);
-  let cursor = EDGE_CLEAR;
-  for (const item of ordered) {
-    let half = axialHalf(item);
-    let center = Math.max(item.along * span, cursor + half);
-    if (center + half > span - EDGE_CLEAR) {
-      const room = span - EDGE_CLEAR - cursor;
-      if (room > 0.05) {
-        half = Math.min(half, room / 2);
-        shrinkItemToHalf(item, half);
-        half = axialHalf(item);
-        center = cursor + half;
-      }
-    }
-    center = Math.min(span - EDGE_CLEAR - half, Math.max(EDGE_CLEAR + half, center));
-    setAlongFromCenter(item, center, span);
-    cursor = center + half + GAP_CLEAR;
-  }
-  return ordered;
-}
-
-function enforceOutsideEdgeGaps(items, sectionId) {
-  const span = Math.max(featureBounds(sectionId).length, 0.05);
-  const ordered = [...items].sort((a, b) => a.along - b.along || a.id - b.id);
-  for (let i = 1; i < ordered.length; i += 1) {
-    const prev = itemExtent(ordered[i - 1], sectionId);
-    let cur = itemExtent(ordered[i], sectionId);
-    if (cur.x0 - prev.x1 + 1e-9 >= GAP_CLEAR) continue;
-    let half = cur.half;
-    let center = prev.x1 + GAP_CLEAR + half;
-    if (center + half > span - EDGE_CLEAR) {
-      const avail = span - EDGE_CLEAR - (prev.x1 + GAP_CLEAR);
-      if (avail >= 0.05) {
-        half = Math.min(half, avail / 2);
-        shrinkItemToHalf(ordered[i], half);
-        half = axialHalf(ordered[i]);
-        center = prev.x1 + GAP_CLEAR + half;
-      } else {
-        center = Math.max(EDGE_CLEAR + half, span - EDGE_CLEAR - half);
-      }
-    }
-    setAlongFromCenter(ordered[i], center, span);
-  }
-  return ordered;
-}
-
 function fitStack(stack, sectionId) {
-  let items = (stack.items || []).map((item) => normalizePattern(item, sectionId));
-  for (let pass = 0; pass < items.length + 2; pass += 1) {
-    items.sort((a, b) => a.along - b.along || a.id - b.id);
-    for (const item of items) clampItemAlong(item, sectionId, items);
+  const items = (stack.items || []).map((item) => normalizePattern(item, sectionId));
+  let gaps = normalizeGaps(stack.gaps, items.length, items, sectionId);
+  const span = Math.max(featureBounds(sectionId).length, 0.05);
+  const maxStack = Math.max(0.05, span - EDGE_CLEAR * 2);
+
+  // If the stack is too long, shrink gaps toward the minimum, then item sizes.
+  let total = stackLengthInches(items, gaps);
+  while (total > maxStack + 1e-6) {
+    let shrunk = false;
+    for (let i = 0; i < gaps.length; i += 1) {
+      if (gaps[i] > GAP_CLEAR + 1e-6) {
+        gaps[i] = Math.max(GAP_CLEAR, gaps[i] - 0.01);
+        shrunk = true;
+      }
+    }
+    if (!shrunk) {
+      for (const item of items) {
+        const half = axialHalf(item);
+        if (half > 0.025 + 1e-6) {
+          shrinkItemToHalf(item, Math.max(0.025, half - 0.005));
+          shrunk = true;
+        }
+      }
+    }
+    if (!shrunk) break;
+    gaps = gaps.map((gap) => Math.round(Math.max(GAP_CLEAR, gap) * 1000) / 1000);
+    total = stackLengthInches(items, gaps);
   }
-  items = packStackGaps(items, sectionId);
-  items = enforceOutsideEdgeGaps(items, sectionId);
-  items = enforceOutsideEdgeGaps(items, sectionId);
-  items.sort((a, b) => a.along - b.along || a.id - b.id);
+
+  total = stackLengthInches(items, gaps);
+  const halfStack = total / 2;
+  const minCenter = EDGE_CLEAR + halfStack;
+  const maxCenter = span - EDGE_CLEAR - halfStack;
+  const desired = clampNum(Number(stack.along), 0, 1, 0.5) * span;
+  const center = maxCenter < minCenter
+    ? span / 2
+    : Math.min(maxCenter, Math.max(minCenter, desired));
+
+  let cursor = center - halfStack;
+  for (let i = 0; i < items.length; i += 1) {
+    const half = axialHalf(items[i]);
+    const itemCenter = cursor + half;
+    items[i].along = Math.round((itemCenter / span) * 10000) / 10000;
+    cursor = itemCenter + half + (i < gaps.length ? gaps[i] : 0);
+  }
+
   const selectedId = items.some((item) => item.id === stack.selectedId)
     ? stack.selectedId
     : (items[0] ? items[0].id : null);
-  return { selectedId, items };
-}
-
-function findOpenAlong(sectionId, draft, items) {
-  const span = Math.max(featureBounds(sectionId).length, 0.05);
-  const probes = [0.5, 0.3, 0.7, 0.2, 0.8, 0.15, 0.85, 0.4, 0.6, 0.1, 0.9];
-  for (const along of probes) {
-    const trial = { ...draft, along };
-    clampItemAlong(trial, sectionId, items);
-    const extent = itemExtent(trial, sectionId);
-    if (extent.x0 >= EDGE_CLEAR - 1e-6 && extent.x1 <= span - EDGE_CLEAR + 1e-6) {
-      let clear = true;
-      for (const other of items) {
-        if (edgesTooClose(extent, itemExtent(other, sectionId))) {
-          clear = false;
-          break;
-        }
-      }
-      if (clear) return trial.along;
-    }
-  }
-  return null;
+  return {
+    selectedId,
+    along: Math.round((center / span) * 10000) / 10000,
+    gaps,
+    items,
+  };
 }
 
 function draftForAdd(sectionId, source) {
   const stack = design.stacks[sectionId];
+  const span = Math.max(featureBounds(sectionId).length, 0.05);
+  const room = span - EDGE_CLEAR * 2 - stackLengthInches(stack.items, stack.gaps || []);
   const base = source
     ? normalizePattern({ ...source, id: design.nextId }, sectionId)
     : normalizePattern(blankPattern(design.nextId), sectionId);
@@ -430,11 +344,8 @@ function draftForAdd(sectionId, source) {
       normalizePattern({ ...base, diameter: 0.05, length: STRIP_WIDTH, shape: "strip" }, sectionId),
     ];
   for (const draft of sizes) {
-    const along = findOpenAlong(sectionId, draft, stack.items);
-    if (along != null) {
-      draft.along = along;
-      return draft;
-    }
+    const need = axialHalf(draft) * 2 + (stack.items.length ? GAP_CLEAR : 0);
+    if (need <= room + 1e-6) return draft;
   }
   return null;
 }
@@ -770,9 +681,8 @@ function bindControls() {
     publish();
   });
   alongInput.addEventListener("input", () => {
-    const pattern = activePattern();
-    if (!pattern) return;
-    pattern.along = clampNum(alongInput.value, 0, 100, 50) / 100;
+    const stack = activeStack();
+    stack.along = clampNum(alongInput.value, 0, 100, 50) / 100;
     publish();
   });
   document.getElementById("add-inlay").addEventListener("click", addInlay);
@@ -794,6 +704,25 @@ function bindControls() {
     const stack = activeStack();
     stack.selectedId = id;
     publish();
+  });
+  const applyGapInput = (input) => {
+    const index = Number(input.dataset.gapIndex);
+    const stack = activeStack();
+    if (!Number.isInteger(index) || index < 0) return;
+    if (!Array.isArray(stack.gaps)) stack.gaps = [];
+    stack.gaps[index] = clampNum(input.value, GAP_CLEAR, 12, GAP_CLEAR);
+    publish();
+  };
+  stackList.addEventListener("change", (event) => {
+    const input = event.target.closest("[data-gap-index]");
+    if (input) applyGapInput(input);
+  });
+  stackList.addEventListener("keydown", (event) => {
+    const input = event.target.closest("[data-gap-index]");
+    if (!input || event.key !== "Enter") return;
+    event.preventDefault();
+    applyGapInput(input);
+    input.blur();
   });
   bindStackDrag();
   paintStackNote();
@@ -886,6 +815,8 @@ function addInlay() {
   const draft = draftForAdd(sectionId, null);
   if (!draft) return;
   draft.id = design.nextId++;
+  if (!Array.isArray(stack.gaps)) stack.gaps = [];
+  if (stack.items.length) stack.gaps.push(Math.max(GAP_CLEAR, 0.05));
   stack.items.push(draft);
   stack.selectedId = draft.id;
   publish();
@@ -899,6 +830,8 @@ function duplicateInlay() {
   const draft = draftForAdd(sectionId, source);
   if (!draft) return;
   draft.id = design.nextId++;
+  if (!Array.isArray(stack.gaps)) stack.gaps = [];
+  if (stack.items.length) stack.gaps.push(Math.max(GAP_CLEAR, 0.05));
   stack.items.push(draft);
   stack.selectedId = draft.id;
   publish();
@@ -907,7 +840,15 @@ function duplicateInlay() {
 function removeInlay(id) {
   const stack = activeStack();
   if (stack.items.length <= 1) return;
-  stack.items = stack.items.filter((item) => item.id !== id);
+  const index = stack.items.findIndex((item) => item.id === id);
+  if (index < 0) return;
+  stack.items.splice(index, 1);
+  const gaps = Array.isArray(stack.gaps) ? [...stack.gaps] : [];
+  if (gaps.length) {
+    if (index < gaps.length) gaps.splice(index, 1);
+    else gaps.pop();
+  }
+  stack.gaps = normalizeGaps(gaps, stack.items.length, null, design.section);
   if (!stack.items.some((item) => item.id === stack.selectedId)) {
     stack.selectedId = stack.items[0].id;
   }
@@ -918,8 +859,8 @@ function paintStackNote() {
   const note = document.getElementById("stack-note");
   if (!note) return;
   note.textContent = window.matchMedia("(max-width: 860px)").matches
-    ? "Use Up and Down to change the order. Butt end is above. Joint end is below."
-    : "Drag an inlay to change its order. Butt end is toward the top of the list. Joint end is toward the bottom.";
+    ? "Use Up and Down to change the order. Edit spacing between inlays. Butt end is above."
+    : "Drag an inlay to change its order. Edit spacing between inlays in the list. Butt end is toward the top.";
 }
 
 function bindStackDrag() {
@@ -928,8 +869,8 @@ function bindStackDrag() {
     for (const item of stackList.children) item.classList.remove("is-dragging", "is-drop-before", "is-drop-after");
   };
   stackList.addEventListener("dragstart", (event) => {
-    const row = event.target.closest("li");
-    if (!row || event.target.closest("[data-remove]") || event.target.closest("[data-move]")) {
+    const row = event.target.closest("li[data-id]");
+    if (!row || row.classList.contains("stack-gap") || event.target.closest("[data-remove]") || event.target.closest("[data-move]")) {
       event.preventDefault();
       return;
     }
@@ -943,7 +884,7 @@ function bindStackDrag() {
     row.classList.add("is-dragging");
   });
   stackList.addEventListener("dragover", (event) => {
-    const row = event.target.closest("li");
+    const row = event.target.closest("li[data-id]");
     if (!row || dragId == null) return;
     event.preventDefault();
     const after = event.clientY > row.getBoundingClientRect().top + row.offsetHeight / 2;
@@ -953,7 +894,7 @@ function bindStackDrag() {
     }
   });
   stackList.addEventListener("drop", (event) => {
-    const row = event.target.closest("li");
+    const row = event.target.closest("li[data-id]");
     if (!row || dragId == null) return;
     event.preventDefault();
     const after = event.clientY > row.getBoundingClientRect().top + row.offsetHeight / 2;
@@ -966,14 +907,6 @@ function bindStackDrag() {
     dragId = null;
     clearMarks();
   });
-}
-
-function redistributeAlong(items, sectionId) {
-  const positions = items.map((item) => item.along).sort((a, b) => a - b);
-  items.forEach((item, index) => {
-    item.along = positions[index];
-  });
-  return items;
 }
 
 function shiftInlay(id, direction) {
@@ -997,16 +930,40 @@ function moveInlay(id, targetId, after) {
   }
   if (after) to += 1;
   stack.items.splice(to, 0, item);
-  redistributeAlong(stack.items, design.section);
+  // Gaps stay tied to list slots (between rows), not to specific inlays.
   stack.selectedId = id;
   publish();
+}
+
+function gapRow(index, value) {
+  const row = document.createElement("li");
+  row.className = "stack-gap";
+  row.draggable = false;
+  const label = document.createElement("label");
+  const caption = document.createElement("span");
+  caption.textContent = "Spacing";
+  const input = document.createElement("input");
+  input.type = "number";
+  input.min = String(GAP_CLEAR);
+  input.max = "12";
+  input.step = "0.01";
+  input.value = Number(value).toFixed(3);
+  input.dataset.gapIndex = String(index);
+  input.setAttribute("aria-label", `Spacing between inlay ${index + 1} and ${index + 2}`);
+  const unit = document.createElement("span");
+  unit.textContent = "in";
+  label.append(caption, input, unit);
+  row.append(label);
+  return row;
 }
 
 function drawStack() {
   const stack = activeStack();
   const sectionId = design.section;
   const narrow = window.matchMedia("(max-width: 860px)").matches;
-  stackList.replaceChildren(...stack.items.map((item, index) => {
+  const gaps = normalizeGaps(stack.gaps, stack.items.length, stack.items, sectionId);
+  const rows = [];
+  stack.items.forEach((item, index) => {
     const material = materialById(item.material) || materialById("ebony");
     const row = document.createElement("li");
     row.draggable = !narrow && stack.items.length > 1;
@@ -1023,8 +980,8 @@ function drawStack() {
     title.textContent = `${index + 1}. ${material.name}`;
     const detail = document.createElement("small");
     detail.textContent = item.shape === "round"
-      ? `${item.diameter.toFixed(3)} in dots · ${item.count} around · ${alongLabel(item.along)}`
-      : `${item.length.toFixed(2)} × ${STRIP_WIDTH.toFixed(2)} in strips · ${item.count} around · ${alongLabel(item.along)}`;
+      ? `${item.diameter.toFixed(3)} in dots · ${item.count} around`
+      : `${item.length.toFixed(2)} × ${STRIP_WIDTH.toFixed(2)} in strips · ${item.count} around`;
     text.append(title, detail);
     button.append(swatch, text);
     if (narrow && stack.items.length > 1) {
@@ -1053,8 +1010,27 @@ function drawStack() {
       button.append(remove);
     }
     row.append(button);
-    return row;
-  }));
+    rows.push(row);
+    if (index < gaps.length) rows.push(gapRow(index, gaps[index]));
+  });
+  const activeGap = document.activeElement && document.activeElement.dataset
+    ? document.activeElement.dataset.gapIndex
+    : null;
+  const activeGapValue = activeGap != null && document.activeElement
+    ? document.activeElement.value
+    : null;
+  stackList.replaceChildren(...rows);
+  if (activeGap != null) {
+    const next = stackList.querySelector(`[data-gap-index="${activeGap}"]`);
+    if (next) {
+      if (activeGapValue != null) next.value = activeGapValue;
+      next.focus();
+      if (typeof next.selectionStart === "number") {
+        const cursor = activeGapValue == null ? next.value.length : activeGapValue.length;
+        next.setSelectionRange(cursor, cursor);
+      }
+    }
+  }
   const room = canAddInlay(sectionId);
   document.getElementById("add-inlay").disabled = !room;
   document.getElementById("duplicate-inlay").disabled = !room || !activePattern();
@@ -1148,8 +1124,9 @@ function publish() {
   diameterInput.value = pattern.diameter.toFixed(3);
   lengthInput.max = String(maxStripLength(design.section).toFixed(2));
   if (document.activeElement !== lengthInput) lengthInput.value = pattern.length.toFixed(2);
-  alongInput.value = String(Math.round(pattern.along * 100));
-  alongOut.textContent = alongLabel(pattern.along);
+  const stack = activeStack();
+  if (document.activeElement !== alongInput) alongInput.value = String(Math.round((stack.along || 0.5) * 100));
+  alongOut.textContent = alongLabel(stack.along || 0.5);
 
   for (const button of document.querySelectorAll("#materials .material-tile")) {
     button.setAttribute("aria-pressed", String(button.dataset.material === pattern.material));
@@ -1206,6 +1183,8 @@ function applyCopyPattern() {
     const items = source.items.map((item) => normalizePattern({ ...item, id: design.nextId++ }, id));
     design.stacks[id] = fitStack({
       selectedId: items[0] ? items[0].id : null,
+      along: source.along,
+      gaps: [...(source.gaps || [])],
       items,
     }, id);
   }

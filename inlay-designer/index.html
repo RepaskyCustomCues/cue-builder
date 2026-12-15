@@ -5,7 +5,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Inlay Designer · Repasky Custom Cues</title>
-  <link rel="stylesheet" href="styles.css?v=2">
+  <link rel="stylesheet" href="styles.css?v=3">
 </head>
 <body>
   <header class="page-header">
@@ -59,14 +59,14 @@
         <p class="note">Strips are 0.05 in wide. Length stops 0.05 in from each end of the feature.</p>
       </div>
 
-      <label>Place along the feature
+      <label>Stack center along the feature
         <input id="along-place" type="range" min="0" max="100" step="1" value="50">
         <output id="along-out" for="along-place">Center</output>
       </label>
-      <p class="note">Keep 0.05 in from each feature end. Outside edges of neighboring inlays stay at least 0.02 in apart along the feature and around the cue.</p>
+      <p class="note">The slider moves the whole stack. Set spacing between inlays in the list. Keep 0.05 in from each feature end; outside edges stay at least 0.02 in apart.</p>
 
       <h2>Stack</h2>
-      <p id="stack-note" class="note">Drag an inlay to change its order. Butt end is toward the top of the list. Joint end is toward the bottom.</p>
+      <p id="stack-note" class="note">Drag an inlay to change its order. Spacing boxes sit between inlays. Butt end is toward the top of the list.</p>
       <div class="add-row">
         <button type="button" id="add-inlay">Add inlay</button>
         <button type="button" id="duplicate-inlay">Duplicate selected</button>
@@ -138,6 +138,6 @@
   <script src="../catalog.js?v=21"></script>
   <script src="../cue3d.js?v=41"></script>
   <script src="materials.js?v=3"></script>
-  <script src="inlay-designer.js?v=11"></script>
+  <script src="inlay-designer.js?v=12"></script>
 </body>
 </html>

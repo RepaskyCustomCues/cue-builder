@@ -179,6 +179,30 @@ button[aria-pressed="true"] {
   gap: 6px;
 }
 
+.stack-gap {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+  padding: 4px 6px;
+  border: 1px dashed rgba(28, 36, 48, 0.35);
+  background: rgba(255, 255, 255, 0.72);
+  color: var(--ink);
+  font-size: 0.85rem;
+}
+
+.stack-gap label {
+  display: contents;
+  margin: 0;
+  color: var(--ink);
+}
+
+.stack-gap input {
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+}
+
 .layer {
   display: grid;
   grid-template-columns: 18px minmax(0, 1fr) auto;
