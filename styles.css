@@ -375,6 +375,19 @@ fieldset {
   border: 0;
 }
 
+#builder fieldset {
+  margin: 0 0 14px;
+  padding: 10px 12px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.04);
+}
+
+#builder legend {
+  padding: 0 6px;
+  margin-left: -2px;
+}
+
 legend {
   padding: 0;
   font-family: var(--serif);
