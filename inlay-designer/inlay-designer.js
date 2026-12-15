@@ -696,6 +696,7 @@ function bindControls() {
     publish();
   });
   document.getElementById("add-stack").addEventListener("click", addStack);
+  document.getElementById("copy-stack").addEventListener("click", copyStack);
   document.getElementById("add-inlay").addEventListener("click", addInlay);
   document.getElementById("duplicate-inlay").addEventListener("click", duplicateInlay);
   stackList.addEventListener("click", (event) => {
@@ -872,6 +873,29 @@ function addStack() {
   const feature = activeFeature();
   if (feature.stacks.length >= MAX_STACKS) return;
   const stack = fitStack(blankStack(design.nextId++, design.section), design.section);
+  feature.stacks.push(stack);
+  feature.selected = feature.stacks.length - 1;
+  publish();
+}
+
+function copyStack() {
+  const feature = activeFeature();
+  if (feature.stacks.length >= MAX_STACKS) return;
+  const source = fitStack(activeStack(), design.section);
+  const items = source.items.map((item) => normalizePattern({
+    ...item,
+    id: design.nextId++,
+  }, design.section));
+  const gaps = items.length > 1
+    ? normalizeGaps(source.gaps, items.length, items, design.section)
+    : [];
+  const stack = fitStack({
+    selectedId: items[0] ? items[0].id : null,
+    along: source.along,
+    gaps,
+    items,
+    startAngle: stackStartAngle(source, design.section),
+  }, design.section);
   feature.stacks.push(stack);
   feature.selected = feature.stacks.length - 1;
   publish();
@@ -1198,7 +1222,9 @@ function drawStack() {
     }
   }
   const room = canAddInlay(sectionId);
-  document.getElementById("add-stack").disabled = feature.stacks.length >= MAX_STACKS;
+  const atStackLimit = feature.stacks.length >= MAX_STACKS;
+  document.getElementById("add-stack").disabled = atStackLimit;
+  document.getElementById("copy-stack").disabled = atStackLimit;
   document.getElementById("add-inlay").disabled = !room;
   document.getElementById("duplicate-inlay").disabled = !room || !activePattern();
 }
