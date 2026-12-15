@@ -111,26 +111,61 @@ function migrateSectionStack(saved, sectionId, nextId) {
   return { stack: fitStack({ selectedId: item.id, items: [normalizePattern(item, sectionId)] }, sectionId), nextId };
 }
 
+function inlayBodyRadius(sectionId, along) {
+  const cue = cueContext();
+  const layout = previewLayout(cue);
+  const feature = featureBounds(sectionId);
+  const x = feature.x0 + clampNum(along, 0, 1, 0.5) * Math.max(feature.length, 0.05);
+  return Math.max(0.05, radiusAtLayout(x, layout));
+}
+
+function maxAroundCount(sectionId, item) {
+  const radius = inlayBodyRadius(sectionId, item.along);
+  const size = aroundSize(item);
+  return Math.max(1, Math.floor((2 * Math.PI * radius) / (size + GAP_CLEAR)));
+}
+
+function fitAroundSize(sectionId, item, count) {
+  const radius = inlayBodyRadius(sectionId, item.along);
+  const maxSize = (2 * Math.PI * radius) / Math.max(1, count) - GAP_CLEAR;
+  if (item.shape === "strip") {
+    // Strip width is fixed; count must keep outside edges >= GAP_CLEAR apart.
+    return item;
+  }
+  if (item.diameter <= maxSize + 1e-9) return item;
+  const fit = DOT_DIAMETERS.filter((size) => size <= maxSize + 1e-9);
+  item.diameter = fit.length ? fit[fit.length - 1] : DOT_DIAMETERS[0];
+  return item;
+}
+
 function normalizePattern(raw, sectionId) {
   const shape = raw && raw.shape === "strip" ? "strip" : "round";
   const material = materialById(raw && raw.material) ? raw.material : "ebony";
   const rule = placementRule(sectionId);
-  const count = rule.lockCount
-    ? clampInt(rule.count, 1, 36)
-    : clampInt(raw && raw.count, 1, 36);
-  const diameter = nearest(Number(raw && raw.diameter), DOT_DIAMETERS, 0.078);
+  let diameter = nearest(Number(raw && raw.diameter), DOT_DIAMETERS, 0.078);
   const feature = featureBounds(sectionId);
   const maxLength = Math.max(STRIP_WIDTH, feature.length - EDGE_CLEAR * 2);
   const length = clampNum(raw && raw.length, STRIP_WIDTH, maxLength, Math.min(0.5, maxLength));
   const along = clampNum(raw && raw.along, 0, 1, 0.5);
   const id = Math.max(1, Math.round(Number(raw && raw.id) || 1));
+  let count = rule.lockCount
+    ? clampInt(rule.count, 1, 36)
+    : clampInt(raw && raw.count, 1, 36);
+  const draft = { shape, diameter, length, along };
+  if (rule.lockCount) {
+    fitAroundSize(sectionId, draft, count);
+    diameter = draft.diameter;
+  } else {
+    count = Math.min(count, maxAroundCount(sectionId, draft));
+    count = clampInt(count, 1, 36);
+  }
   return {
     id,
     shape,
     count,
     diameter,
     length: Math.round(length * 100) / 100,
-    along: Math.round(along * 100) / 100,
+    along: Math.round(along * 10000) / 10000,
     material,
     angleOffset: rule.angleOffset || 0,
     placement: rule.mode || "free",
@@ -157,6 +192,11 @@ function axialHalf(item) {
   return Math.max(0.025, item.diameter / 2);
 }
 
+function aroundSize(item) {
+  if (!item) return STRIP_WIDTH;
+  return item.shape === "strip" ? STRIP_WIDTH : Math.max(0.05, item.diameter);
+}
+
 function itemExtent(item, sectionId) {
   const feature = featureBounds(sectionId);
   const span = Math.max(feature.length, 0.05);
@@ -169,6 +209,17 @@ function itemExtent(item, sectionId) {
     x1: center + half,
     span,
   };
+}
+
+// Clear space between outside edges of two inlays along the feature.
+function outsideEdgeGap(a, b) {
+  if (a.x1 <= b.x0) return b.x0 - a.x1;
+  if (b.x1 <= a.x0) return a.x0 - b.x1;
+  return a.x1 < b.x1 ? a.x0 - b.x1 : b.x0 - a.x1;
+}
+
+function edgesTooClose(a, b) {
+  return outsideEdgeGap(a, b) + 1e-9 < GAP_CLEAR;
 }
 
 function subtractIntervals(bounds, forbidden) {
@@ -191,16 +242,21 @@ function subtractIntervals(bounds, forbidden) {
   return allowed;
 }
 
+function shrinkItemToHalf(item, half) {
+  const size = Math.max(0.05, half * 2);
+  if (item.shape === "strip") item.length = Math.round(size * 100) / 100;
+  else item.diameter = nearest(size, DOT_DIAMETERS, 0.05);
+}
+
 function clampItemAlong(item, sectionId, items) {
   const feature = featureBounds(sectionId);
   const span = Math.max(feature.length, 0.05);
   let half = axialHalf(item);
   let minC = EDGE_CLEAR + half;
   let maxC = span - EDGE_CLEAR - half;
-  while (maxC < minC - 1e-6 && half > 0.02) {
-    half = Math.max(0.02, half - 0.01);
-    if (item.shape === "strip") item.length = Math.round(half * 2 * 100) / 100;
-    else item.diameter = nearest(half * 2, DOT_DIAMETERS, 0.05);
+  while (maxC < minC - 1e-6 && half > 0.025) {
+    half = Math.max(0.025, half - 0.01);
+    shrinkItemToHalf(item, half);
     half = axialHalf(item);
     minC = EDGE_CLEAR + half;
     maxC = span - EDGE_CLEAR - half;
@@ -209,19 +265,53 @@ function clampItemAlong(item, sectionId, items) {
     item.along = 0.5;
     return item;
   }
+  // Forbidden centers keep at least GAP_CLEAR between outside edges.
   const forbidden = [];
   for (const other of items) {
     if (other.id === item.id) continue;
     const extent = itemExtent(other, sectionId);
     forbidden.push([
-      extent.center - extent.half - GAP_CLEAR - half,
-      extent.center + extent.half + GAP_CLEAR + half,
-    ]);
+      extent.x1 + GAP_CLEAR + half,
+      extent.x0 - GAP_CLEAR - half,
+    ].sort((a, b) => a - b));
   }
-  const allowed = subtractIntervals([minC, maxC], forbidden);
+  let allowed = subtractIntervals([minC, maxC], forbidden);
   const desired = clampNum(item.along * span, minC, maxC, (minC + maxC) / 2);
   if (!allowed.length) {
-    item.along = Math.round((desired / span) * 100) / 100;
+    // Shrink until an outside-edge gap of GAP_CLEAR fits, then pack near desired.
+    while (!allowed.length && half > 0.025) {
+      half = Math.max(0.025, half - 0.005);
+      shrinkItemToHalf(item, half);
+      half = axialHalf(item);
+      minC = EDGE_CLEAR + half;
+      maxC = span - EDGE_CLEAR - half;
+      if (maxC < minC) break;
+      const again = [];
+      for (const other of items) {
+        if (other.id === item.id) continue;
+        const extent = itemExtent(other, sectionId);
+        again.push([
+          extent.x1 + GAP_CLEAR + half,
+          extent.x0 - GAP_CLEAR - half,
+        ].sort((a, b) => a - b));
+      }
+      allowed = subtractIntervals([minC, maxC], again);
+    }
+  }
+  if (!allowed.length) {
+    // Last resort: place just after the nearest neighbor with a full edge gap.
+    const others = items
+      .filter((other) => other.id !== item.id)
+      .map((other) => itemExtent(other, sectionId))
+      .sort((a, b) => a.center - b.center);
+    let center = desired;
+    for (const extent of others) {
+      if (center + half + GAP_CLEAR > extent.x0 && center - half < extent.x1 + GAP_CLEAR) {
+        center = extent.x1 + GAP_CLEAR + half;
+      }
+    }
+    center = Math.min(maxC, Math.max(minC, center));
+    item.along = Math.round((center / span) * 10000) / 10000;
     return item;
   }
   let best = allowed[0][0];
@@ -234,16 +324,71 @@ function clampItemAlong(item, sectionId, items) {
       best = pick;
     }
   }
-  item.along = Math.round((best / span) * 100) / 100;
+  item.along = Math.round((best / span) * 10000) / 10000;
   return item;
 }
 
+function setAlongFromCenter(item, center, span) {
+  item.along = Math.round((center / span) * 10000) / 10000;
+}
+
+function packStackGaps(items, sectionId) {
+  const span = Math.max(featureBounds(sectionId).length, 0.05);
+  const ordered = [...items].sort((a, b) => a.along - b.along || a.id - b.id);
+  let cursor = EDGE_CLEAR;
+  for (const item of ordered) {
+    let half = axialHalf(item);
+    let center = Math.max(item.along * span, cursor + half);
+    if (center + half > span - EDGE_CLEAR) {
+      const room = span - EDGE_CLEAR - cursor;
+      if (room > 0.05) {
+        half = Math.min(half, room / 2);
+        shrinkItemToHalf(item, half);
+        half = axialHalf(item);
+        center = cursor + half;
+      }
+    }
+    center = Math.min(span - EDGE_CLEAR - half, Math.max(EDGE_CLEAR + half, center));
+    setAlongFromCenter(item, center, span);
+    cursor = center + half + GAP_CLEAR;
+  }
+  return ordered;
+}
+
+function enforceOutsideEdgeGaps(items, sectionId) {
+  const span = Math.max(featureBounds(sectionId).length, 0.05);
+  const ordered = [...items].sort((a, b) => a.along - b.along || a.id - b.id);
+  for (let i = 1; i < ordered.length; i += 1) {
+    const prev = itemExtent(ordered[i - 1], sectionId);
+    let cur = itemExtent(ordered[i], sectionId);
+    if (cur.x0 - prev.x1 + 1e-9 >= GAP_CLEAR) continue;
+    let half = cur.half;
+    let center = prev.x1 + GAP_CLEAR + half;
+    if (center + half > span - EDGE_CLEAR) {
+      const avail = span - EDGE_CLEAR - (prev.x1 + GAP_CLEAR);
+      if (avail >= 0.05) {
+        half = Math.min(half, avail / 2);
+        shrinkItemToHalf(ordered[i], half);
+        half = axialHalf(ordered[i]);
+        center = prev.x1 + GAP_CLEAR + half;
+      } else {
+        center = Math.max(EDGE_CLEAR + half, span - EDGE_CLEAR - half);
+      }
+    }
+    setAlongFromCenter(ordered[i], center, span);
+  }
+  return ordered;
+}
+
 function fitStack(stack, sectionId) {
-  const items = (stack.items || []).map((item) => normalizePattern(item, sectionId));
+  let items = (stack.items || []).map((item) => normalizePattern(item, sectionId));
   for (let pass = 0; pass < items.length + 2; pass += 1) {
     items.sort((a, b) => a.along - b.along || a.id - b.id);
     for (const item of items) clampItemAlong(item, sectionId, items);
   }
+  items = packStackGaps(items, sectionId);
+  items = enforceOutsideEdgeGaps(items, sectionId);
+  items = enforceOutsideEdgeGaps(items, sectionId);
   items.sort((a, b) => a.along - b.along || a.id - b.id);
   const selectedId = items.some((item) => item.id === stack.selectedId)
     ? stack.selectedId
@@ -261,8 +406,7 @@ function findOpenAlong(sectionId, draft, items) {
     if (extent.x0 >= EDGE_CLEAR - 1e-6 && extent.x1 <= span - EDGE_CLEAR + 1e-6) {
       let clear = true;
       for (const other of items) {
-        const otherExtent = itemExtent(other, sectionId);
-        if (extent.x1 + GAP_CLEAR > otherExtent.x0 + 1e-6 && otherExtent.x1 + GAP_CLEAR > extent.x0 + 1e-6) {
+        if (edgesTooClose(extent, itemExtent(other, sectionId))) {
           clear = false;
           break;
         }
