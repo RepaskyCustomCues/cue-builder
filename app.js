@@ -1008,13 +1008,16 @@ function lineItems(current, standardRings) {
     });
   }
   for (const item of INLAY_POSITIONS) {
-    const pattern = appliedInlays[item.id];
-    if (!pattern) continue;
+    const patterns = inlayStackItems(appliedInlays[item.id]);
+    if (!patterns.length) continue;
     if (item.id === "handle" && wrap.id !== "none") continue;
-    const detail = pattern.shape === "round"
-      ? `${pattern.count} round ${Number(pattern.diameter).toFixed(3)} in ${pattern.name.toLowerCase()}`
-      : `${pattern.count} strip ${Number(pattern.length).toFixed(2)} × ${INLAY_STRIP_WIDTH.toFixed(2)} in ${pattern.name.toLowerCase()}`;
-    items.push({ label: `${item.label}, ${detail}`, amount: 25 });
+    patterns.forEach((pattern, index) => {
+      const detail = pattern.shape === "round"
+        ? `${pattern.count} round ${Number(pattern.diameter).toFixed(3)} in ${pattern.name.toLowerCase()}`
+        : `${pattern.count} strip ${Number(pattern.length).toFixed(2)} × ${INLAY_STRIP_WIDTH.toFixed(2)} in ${pattern.name.toLowerCase()}`;
+      const place = patterns.length > 1 ? `${item.label} ${index + 1}` : item.label;
+      items.push({ label: `${place}, ${detail}`, amount: 25 });
+    });
   }
   items.push(
     { label: `${joint.name} joint`, amount: joint.price },
@@ -3353,8 +3356,8 @@ function absorbInlayDesign() {
     incoming.positions.forEach((position) => {
       if (!INLAY_CHOICES.includes(position)) return;
       if (position === "handle" && (wrapId === "leather" || wrapId === "linen")) return;
-      const pattern = parseInlayPattern(incoming.patterns[position] || incoming.patterns);
-      if (pattern) appliedInlays[position] = pattern;
+      const stack = parseInlayStack(incoming.patterns[position] || incoming.patterns);
+      if (stack) appliedInlays[position] = stack;
     });
   }
   if (wrapId === "leather" || wrapId === "linen") appliedInlays.handle = null;
@@ -3369,7 +3372,7 @@ function loadAppliedInlays() {
     if (!raw) return map;
     const stored = JSON.parse(raw);
     INLAY_CHOICES.forEach((position) => {
-      map[position] = parseInlayPattern(stored[position]);
+      map[position] = parseInlayStack(stored[position]);
     });
   } catch (error) {
     return map;
@@ -3379,6 +3382,29 @@ function loadAppliedInlays() {
 
 function saveAppliedInlays() {
   try { localStorage.setItem(INLAY_DESIGN_KEY, JSON.stringify(appliedInlays)); } catch (error) { /* shown for this visit */ }
+}
+
+function inlayStackItems(stack) {
+  if (!stack) return [];
+  if (Array.isArray(stack.items)) return stack.items.filter(Boolean);
+  if (stack.fill) return [stack];
+  return [];
+}
+
+function parseInlayStack(raw) {
+  if (!raw) return null;
+  const value = typeof raw === "string" ? JSON.parse(raw) : raw;
+  if (!value) return null;
+  if (Array.isArray(value)) {
+    const items = value.map(parseInlayPattern).filter(Boolean);
+    return items.length ? { items } : null;
+  }
+  if (Array.isArray(value.items)) {
+    const items = value.items.map(parseInlayPattern).filter(Boolean);
+    return items.length ? { items } : null;
+  }
+  const one = parseInlayPattern(value);
+  return one ? { items: [one] } : null;
 }
 
 function parseInlayPattern(raw) {
@@ -3433,66 +3459,67 @@ function inlayFeatureSpan(sectionId, layout) {
 function decorativeInlaySpecs(layout) {
   const specs = [];
   for (const item of INLAY_POSITIONS) {
-    const pattern = appliedInlays[item.id];
-    if (!pattern) continue;
+    const patterns = inlayStackItems(appliedInlays[item.id]);
+    if (!patterns.length) continue;
     if (item.id === "handle" && state.wrap !== "none") continue;
     if (item.id === "windows" && !state.windowedPoints) continue;
     if (item.id === "points" && state.points === "none") continue;
     const span = inlayFeatureSpan(item.id, layout);
     const featureLen = Math.max(0.05, span.x1 - span.x0);
-    const center = span.x0 + pattern.along * featureLen;
-    let x0;
-    let x1;
-    let widthIn;
-    if (pattern.shape === "strip") {
-      const maxLen = Math.max(INLAY_STRIP_WIDTH, featureLen - INLAY_EDGE_CLEAR * 2);
-      const length = Math.min(pattern.length, maxLen);
-      x0 = Math.max(span.x0 + INLAY_EDGE_CLEAR, center - length / 2);
-      x1 = Math.min(span.x1 - INLAY_EDGE_CLEAR, center + length / 2);
-      const thinRadius = radiusInches((x0 + x1) / 2, layout, state.taper);
-      const angleOffset = Number.isFinite(Number(pattern.angleOffset))
-        ? Number(pattern.angleOffset)
-        : (pattern.placement === "between" && pattern.count ? Math.PI / pattern.count : 0);
-      specs.push({
-        shape: "rect",
-        decorative: true,
-        count: pattern.count,
-        angleOffset,
-        x0,
-        x1,
-        widthIn: INLAY_STRIP_WIDTH,
-        veneerAroundIn: 0,
-        baseHalf: (INLAY_STRIP_WIDTH / 2) / Math.max(thinRadius, 0.05),
-        layerPads: [],
-        fill: hexToUnit(pattern.fill),
-        fillHex: pattern.fill,
-        colorAt: null,
-        veneers: [],
-        wood: { id: pattern.material, fill: pattern.fill, photo: null, grain: "straight" },
-      });
-    } else {
-      const diameter = pattern.diameter || 0.078;
-      const radius = Math.max(0.025, diameter / 2);
-      x0 = Math.max(span.x0 + INLAY_EDGE_CLEAR * 0.5, center - radius);
-      x1 = Math.min(span.x1 - INLAY_EDGE_CLEAR * 0.5, center + radius);
-      if (x1 - x0 < 0.02) continue;
-      const angleOffset = Number.isFinite(Number(pattern.angleOffset))
-        ? Number(pattern.angleOffset)
-        : (pattern.placement === "between" && pattern.count ? Math.PI / pattern.count : 0);
-      specs.push({
-        shape: "dot",
-        decorative: true,
-        count: pattern.count,
-        angleOffset,
-        diameter,
-        center,
-        x0,
-        x1,
-        fill: hexToUnit(pattern.fill),
-        fillHex: pattern.fill,
-        veneers: [],
-        wood: { id: pattern.material, fill: pattern.fill, photo: null, grain: "straight" },
-      });
+    for (const pattern of patterns) {
+      const center = span.x0 + pattern.along * featureLen;
+      let x0;
+      let x1;
+      if (pattern.shape === "strip") {
+        const maxLen = Math.max(INLAY_STRIP_WIDTH, featureLen - INLAY_EDGE_CLEAR * 2);
+        const length = Math.min(pattern.length, maxLen);
+        x0 = Math.max(span.x0 + INLAY_EDGE_CLEAR, center - length / 2);
+        x1 = Math.min(span.x1 - INLAY_EDGE_CLEAR, center + length / 2);
+        const thinRadius = radiusInches((x0 + x1) / 2, layout, state.taper);
+        const angleOffset = Number.isFinite(Number(pattern.angleOffset))
+          ? Number(pattern.angleOffset)
+          : (pattern.placement === "between" && pattern.count ? Math.PI / pattern.count : 0);
+        specs.push({
+          shape: "rect",
+          decorative: true,
+          count: pattern.count,
+          angleOffset,
+          x0,
+          x1,
+          widthIn: INLAY_STRIP_WIDTH,
+          veneerAroundIn: 0,
+          baseHalf: (INLAY_STRIP_WIDTH / 2) / Math.max(thinRadius, 0.05),
+          layerPads: [],
+          fill: hexToUnit(pattern.fill),
+          fillHex: pattern.fill,
+          colorAt: null,
+          veneers: [],
+          wood: { id: pattern.material, fill: pattern.fill, photo: null, grain: "straight" },
+        });
+      } else {
+        const diameter = pattern.diameter || 0.078;
+        const radius = Math.max(0.025, diameter / 2);
+        x0 = Math.max(span.x0 + INLAY_EDGE_CLEAR * 0.5, center - radius);
+        x1 = Math.min(span.x1 - INLAY_EDGE_CLEAR * 0.5, center + radius);
+        if (x1 - x0 < 0.02) continue;
+        const angleOffset = Number.isFinite(Number(pattern.angleOffset))
+          ? Number(pattern.angleOffset)
+          : (pattern.placement === "between" && pattern.count ? Math.PI / pattern.count : 0);
+        specs.push({
+          shape: "dot",
+          decorative: true,
+          count: pattern.count,
+          angleOffset,
+          diameter,
+          center,
+          x0,
+          x1,
+          fill: hexToUnit(pattern.fill),
+          fillHex: pattern.fill,
+          veneers: [],
+          wood: { id: pattern.material, fill: pattern.fill, photo: null, grain: "straight" },
+        });
+      }
     }
   }
   return specs;
@@ -3505,18 +3532,21 @@ function syncInlayDesignSheet() {
   const root = document.getElementById("inlay-design-print");
   if (!root) return;
   root.hidden = !any;
-  root.replaceChildren(...INLAY_POSITIONS.filter((item) => appliedInlays[item.id]).map((item) => {
-    const pattern = appliedInlays[item.id];
+  root.replaceChildren(...INLAY_POSITIONS.filter((item) => inlayStackItems(appliedInlays[item.id]).length).map((item) => {
+    const patterns = inlayStackItems(appliedInlays[item.id]);
     const block = document.createElement("section");
     block.className = "ring-design-block";
     const title = document.createElement("h3");
-    title.textContent = item.label;
-    const detail = document.createElement("p");
-    detail.className = "note";
-    detail.textContent = pattern.shape === "round"
-      ? `${pattern.count} round ${Number(pattern.diameter).toFixed(3)} in · ${pattern.name}`
-      : `${pattern.count} strip ${Number(pattern.length).toFixed(2)} × ${INLAY_STRIP_WIDTH.toFixed(2)} in · ${pattern.name}`;
-    block.append(title, detail);
+    title.textContent = patterns.length > 1 ? `${item.label} · ${patterns.length} inlays` : item.label;
+    const list = document.createElement("ol");
+    patterns.forEach((pattern) => {
+      const detail = document.createElement("li");
+      detail.textContent = pattern.shape === "round"
+        ? `${pattern.count} round ${Number(pattern.diameter).toFixed(3)} in · ${pattern.name}`
+        : `${pattern.count} strip ${Number(pattern.length).toFixed(2)} × ${INLAY_STRIP_WIDTH.toFixed(2)} in · ${pattern.name}`;
+      list.append(detail);
+    });
+    block.append(title, list);
     return block;
   }));
 }

@@ -1,9 +1,10 @@
 /* Copyright 2026, Michael E. Repasky, Repasky Custom Cues. */
-const STORAGE_KEY = "cuebuilder.inlay-designer.v1";
+const STORAGE_KEY = "cuebuilder.inlay-designer.v2";
 const CUE_STATE_KEY = "cuebuilder.v1";
 const DOT_DIAMETERS = [0.05, 0.078, 0.125];
 const STRIP_WIDTH = 0.05;
 const EDGE_CLEAR = 0.05;
+const GAP_CLEAR = 0.02;
 const BAND = 0.11;
 const HANDLE_IN = 13;
 const VENEER_ALONG = 0.045;
@@ -38,14 +39,16 @@ const diameterInput = document.getElementById("dot-diameter");
 const lengthInput = document.getElementById("strip-length");
 const alongInput = document.getElementById("along-place");
 const alongOut = document.getElementById("along-out");
+const stackList = document.getElementById("stack");
 
 buildMaterials();
 bindControls();
 if (SectionView && SectionView.resetView) SectionView.resetView();
 publish();
 
-function blankPattern() {
+function blankPattern(id) {
   return {
+    id: id || 1,
     shape: "round",
     count: 8,
     diameter: 0.078,
@@ -55,25 +58,57 @@ function blankPattern() {
   };
 }
 
+function blankStack(firstId) {
+  const item = blankPattern(firstId || 1);
+  return { selectedId: item.id, items: [item] };
+}
+
 function loadDesign() {
   const starter = {
     section: "sleeve",
-    patterns: Object.fromEntries(SECTIONS.map((id) => [id, blankPattern()])),
+    nextId: 2,
+    stacks: Object.fromEntries(SECTIONS.map((id) => [id, blankStack(1)])),
   };
   try {
-    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "null");
+    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || localStorage.getItem("cuebuilder.inlay-designer.v1") || "null");
     if (!saved || typeof saved !== "object") return starter;
-    const patterns = {};
+    let nextId = Number(saved.nextId) || 1;
+    const stacks = {};
     for (const id of SECTIONS) {
-      patterns[id] = normalizePattern(saved.patterns && saved.patterns[id] ? saved.patterns[id] : blankPattern(), id);
+      const migrated = migrateSectionStack(saved, id, nextId);
+      stacks[id] = migrated.stack;
+      nextId = Math.max(nextId, migrated.nextId);
     }
     return {
       section: SECTIONS.includes(saved.section) ? saved.section : "sleeve",
-      patterns,
+      nextId,
+      stacks,
     };
   } catch (error) {
     return starter;
   }
+}
+
+function migrateSectionStack(saved, sectionId, nextId) {
+  const fromStacks = saved.stacks && saved.stacks[sectionId];
+  if (fromStacks && Array.isArray(fromStacks.items) && fromStacks.items.length) {
+    const items = fromStacks.items.map((raw) => {
+      const item = normalizePattern({ ...raw, id: raw.id || nextId++ }, sectionId);
+      nextId = Math.max(nextId, item.id + 1);
+      return item;
+    });
+    const selectedId = items.some((item) => item.id === fromStacks.selectedId)
+      ? fromStacks.selectedId
+      : items[0].id;
+    return { stack: fitStack({ selectedId, items }, sectionId), nextId };
+  }
+  const legacy = saved.patterns && saved.patterns[sectionId];
+  if (legacy && !Array.isArray(legacy) && typeof legacy === "object") {
+    const item = normalizePattern({ ...legacy, id: nextId++ }, sectionId);
+    return { stack: fitStack({ selectedId: item.id, items: [item] }, sectionId), nextId };
+  }
+  const item = blankPattern(nextId++);
+  return { stack: fitStack({ selectedId: item.id, items: [normalizePattern(item, sectionId)] }, sectionId), nextId };
 }
 
 function normalizePattern(raw, sectionId) {
@@ -88,7 +123,9 @@ function normalizePattern(raw, sectionId) {
   const maxLength = Math.max(STRIP_WIDTH, feature.length - EDGE_CLEAR * 2);
   const length = clampNum(raw && raw.length, STRIP_WIDTH, maxLength, Math.min(0.5, maxLength));
   const along = clampNum(raw && raw.along, 0, 1, 0.5);
+  const id = Math.max(1, Math.round(Number(raw && raw.id) || 1));
   return {
+    id,
     shape,
     count,
     diameter,
@@ -105,8 +142,161 @@ function nearest(value, choices, fallback) {
   return choices.reduce((best, size) => (Math.abs(size - target) < Math.abs(best - target) ? size : best));
 }
 
+function activeStack() {
+  return design.stacks[design.section];
+}
+
 function activePattern() {
-  return design.patterns[design.section];
+  const stack = activeStack();
+  return stack.items.find((item) => item.id === stack.selectedId) || stack.items[0] || null;
+}
+
+function axialHalf(item) {
+  if (!item) return STRIP_WIDTH / 2;
+  if (item.shape === "strip") return Math.max(STRIP_WIDTH, item.length) / 2;
+  return Math.max(0.025, item.diameter / 2);
+}
+
+function itemExtent(item, sectionId) {
+  const feature = featureBounds(sectionId);
+  const span = Math.max(feature.length, 0.05);
+  const half = axialHalf(item);
+  const center = clampNum(item.along, 0, 1, 0.5) * span;
+  return {
+    center,
+    half,
+    x0: center - half,
+    x1: center + half,
+    span,
+  };
+}
+
+function subtractIntervals(bounds, forbidden) {
+  let allowed = [[bounds[0], bounds[1]]];
+  const blocks = forbidden
+    .map(([a, b]) => [Math.min(a, b), Math.max(a, b)])
+    .sort((a, b) => a[0] - b[0]);
+  for (const [lo, hi] of blocks) {
+    const next = [];
+    for (const [a, b] of allowed) {
+      if (hi <= a || lo >= b) {
+        next.push([a, b]);
+        continue;
+      }
+      if (lo > a) next.push([a, Math.min(b, lo)]);
+      if (hi < b) next.push([Math.max(a, hi), b]);
+    }
+    allowed = next.filter(([a, b]) => b - a > 1e-6);
+  }
+  return allowed;
+}
+
+function clampItemAlong(item, sectionId, items) {
+  const feature = featureBounds(sectionId);
+  const span = Math.max(feature.length, 0.05);
+  let half = axialHalf(item);
+  let minC = EDGE_CLEAR + half;
+  let maxC = span - EDGE_CLEAR - half;
+  while (maxC < minC - 1e-6 && half > 0.02) {
+    half = Math.max(0.02, half - 0.01);
+    if (item.shape === "strip") item.length = Math.round(half * 2 * 100) / 100;
+    else item.diameter = nearest(half * 2, DOT_DIAMETERS, 0.05);
+    half = axialHalf(item);
+    minC = EDGE_CLEAR + half;
+    maxC = span - EDGE_CLEAR - half;
+  }
+  if (maxC < minC) {
+    item.along = 0.5;
+    return item;
+  }
+  const forbidden = [];
+  for (const other of items) {
+    if (other.id === item.id) continue;
+    const extent = itemExtent(other, sectionId);
+    forbidden.push([
+      extent.center - extent.half - GAP_CLEAR - half,
+      extent.center + extent.half + GAP_CLEAR + half,
+    ]);
+  }
+  const allowed = subtractIntervals([minC, maxC], forbidden);
+  const desired = clampNum(item.along * span, minC, maxC, (minC + maxC) / 2);
+  if (!allowed.length) {
+    item.along = Math.round((desired / span) * 100) / 100;
+    return item;
+  }
+  let best = allowed[0][0];
+  let bestDist = Infinity;
+  for (const [lo, hi] of allowed) {
+    const pick = Math.min(hi, Math.max(lo, desired));
+    const dist = Math.abs(pick - desired);
+    if (dist < bestDist) {
+      bestDist = dist;
+      best = pick;
+    }
+  }
+  item.along = Math.round((best / span) * 100) / 100;
+  return item;
+}
+
+function fitStack(stack, sectionId) {
+  const items = (stack.items || []).map((item) => normalizePattern(item, sectionId));
+  for (let pass = 0; pass < items.length + 2; pass += 1) {
+    items.sort((a, b) => a.along - b.along || a.id - b.id);
+    for (const item of items) clampItemAlong(item, sectionId, items);
+  }
+  items.sort((a, b) => a.along - b.along || a.id - b.id);
+  const selectedId = items.some((item) => item.id === stack.selectedId)
+    ? stack.selectedId
+    : (items[0] ? items[0].id : null);
+  return { selectedId, items };
+}
+
+function findOpenAlong(sectionId, draft, items) {
+  const span = Math.max(featureBounds(sectionId).length, 0.05);
+  const probes = [0.5, 0.3, 0.7, 0.2, 0.8, 0.15, 0.85, 0.4, 0.6, 0.1, 0.9];
+  for (const along of probes) {
+    const trial = { ...draft, along };
+    clampItemAlong(trial, sectionId, items);
+    const extent = itemExtent(trial, sectionId);
+    if (extent.x0 >= EDGE_CLEAR - 1e-6 && extent.x1 <= span - EDGE_CLEAR + 1e-6) {
+      let clear = true;
+      for (const other of items) {
+        const otherExtent = itemExtent(other, sectionId);
+        if (extent.x1 + GAP_CLEAR > otherExtent.x0 + 1e-6 && otherExtent.x1 + GAP_CLEAR > extent.x0 + 1e-6) {
+          clear = false;
+          break;
+        }
+      }
+      if (clear) return trial.along;
+    }
+  }
+  return null;
+}
+
+function draftForAdd(sectionId, source) {
+  const stack = design.stacks[sectionId];
+  const base = source
+    ? normalizePattern({ ...source, id: design.nextId }, sectionId)
+    : normalizePattern(blankPattern(design.nextId), sectionId);
+  const sizes = source
+    ? [base]
+    : [
+      base,
+      normalizePattern({ ...base, diameter: 0.05, length: STRIP_WIDTH, shape: "round" }, sectionId),
+      normalizePattern({ ...base, diameter: 0.05, length: STRIP_WIDTH, shape: "strip" }, sectionId),
+    ];
+  for (const draft of sizes) {
+    const along = findOpenAlong(sectionId, draft, stack.items);
+    if (along != null) {
+      draft.along = along;
+      return draft;
+    }
+  }
+  return null;
+}
+
+function canAddInlay(sectionId) {
+  return draftForAdd(sectionId, null) != null;
 }
 
 function cueContext() {
@@ -399,34 +589,60 @@ function bindControls() {
     });
   }
   document.getElementById("shape-round").addEventListener("click", () => {
-    activePattern().shape = "round";
+    const pattern = activePattern();
+    if (!pattern) return;
+    pattern.shape = "round";
     publish();
   });
   document.getElementById("shape-strip").addEventListener("click", () => {
-    activePattern().shape = "strip";
-    fitPattern(design.section);
+    const pattern = activePattern();
+    if (!pattern) return;
+    pattern.shape = "strip";
     publish();
   });
   countInput.addEventListener("input", () => {
-    activePattern().count = clampInt(countInput.value, 1, 36);
+    const pattern = activePattern();
+    if (!pattern) return;
+    pattern.count = clampInt(countInput.value, 1, 36);
     publish();
   });
   angleInput.addEventListener("change", () => {
+    const pattern = activePattern();
+    if (!pattern) return;
     const spacing = clampNum(angleInput.value, 10, 360, 45);
-    activePattern().count = clampInt(Math.round(360 / spacing), 1, 36);
+    pattern.count = clampInt(Math.round(360 / spacing), 1, 36);
     publish();
   });
   diameterInput.addEventListener("change", () => {
-    activePattern().diameter = Number(diameterInput.value);
+    const pattern = activePattern();
+    if (!pattern) return;
+    pattern.diameter = Number(diameterInput.value);
     publish();
   });
   lengthInput.addEventListener("change", () => {
-    activePattern().length = Number(lengthInput.value);
-    fitPattern(design.section);
+    const pattern = activePattern();
+    if (!pattern) return;
+    pattern.length = Number(lengthInput.value);
     publish();
   });
   alongInput.addEventListener("input", () => {
-    activePattern().along = clampNum(alongInput.value, 0, 100, 50) / 100;
+    const pattern = activePattern();
+    if (!pattern) return;
+    pattern.along = clampNum(alongInput.value, 0, 100, 50) / 100;
+    publish();
+  });
+  document.getElementById("add-inlay").addEventListener("click", addInlay);
+  document.getElementById("duplicate-inlay").addEventListener("click", duplicateInlay);
+  stackList.addEventListener("click", (event) => {
+    const remove = event.target.closest("[data-remove]");
+    if (remove) {
+      removeInlay(Number(remove.dataset.remove));
+      return;
+    }
+    const row = event.target.closest("[data-id]");
+    if (!row) return;
+    const stack = activeStack();
+    stack.selectedId = Number(row.dataset.id);
     publish();
   });
   document.getElementById("stack-positions").addEventListener("change", syncAddButton);
@@ -495,17 +711,88 @@ function materialTile(material) {
   name.className = "tile-name";
   name.textContent = material.name;
   button.append(name);
-  button.addEventListener("click", () => {
-    activePattern().material = material.id;
-    publish();
-  });
+    button.addEventListener("click", () => {
+      const pattern = activePattern();
+      if (!pattern) return;
+      pattern.material = material.id;
+      publish();
+    });
   return button;
 }
 
 function fitPattern(sectionId) {
-  const pattern = design.patterns[sectionId];
-  const fitted = normalizePattern(pattern, sectionId);
-  design.patterns[sectionId] = fitted;
+  design.stacks[sectionId] = fitStack(design.stacks[sectionId], sectionId);
+}
+
+function addInlay() {
+  const sectionId = design.section;
+  const stack = activeStack();
+  const draft = draftForAdd(sectionId, null);
+  if (!draft) return;
+  draft.id = design.nextId++;
+  stack.items.push(draft);
+  stack.selectedId = draft.id;
+  publish();
+}
+
+function duplicateInlay() {
+  const sectionId = design.section;
+  const stack = activeStack();
+  const source = activePattern();
+  if (!source) return;
+  const draft = draftForAdd(sectionId, source);
+  if (!draft) return;
+  draft.id = design.nextId++;
+  stack.items.push(draft);
+  stack.selectedId = draft.id;
+  publish();
+}
+
+function removeInlay(id) {
+  const stack = activeStack();
+  if (stack.items.length <= 1) return;
+  stack.items = stack.items.filter((item) => item.id !== id);
+  if (!stack.items.some((item) => item.id === stack.selectedId)) {
+    stack.selectedId = stack.items[0].id;
+  }
+  publish();
+}
+
+function drawStack() {
+  const stack = activeStack();
+  const sectionId = design.section;
+  stackList.replaceChildren(...stack.items.map((item, index) => {
+    const material = materialById(item.material) || materialById("ebony");
+    const row = document.createElement("li");
+    const button = document.createElement("div");
+    button.className = `layer${item.id === stack.selectedId ? " is-selected" : ""}`;
+    button.dataset.id = String(item.id);
+    button.tabIndex = 0;
+    button.setAttribute("role", "button");
+    const swatch = document.createElement("i");
+    swatch.style.background = material.fill;
+    const text = document.createElement("span");
+    const title = document.createElement("b");
+    title.textContent = `${index + 1}. ${material.name}`;
+    const detail = document.createElement("small");
+    detail.textContent = item.shape === "round"
+      ? `${item.diameter.toFixed(3)} in dots · ${item.count} around · ${alongLabel(item.along)}`
+      : `${item.length.toFixed(2)} × ${STRIP_WIDTH.toFixed(2)} in strips · ${item.count} around · ${alongLabel(item.along)}`;
+    text.append(title, detail);
+    button.append(swatch, text);
+    if (stack.items.length > 1) {
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.dataset.remove = String(item.id);
+      remove.textContent = "Remove";
+      button.append(remove);
+    }
+    row.append(button);
+    return row;
+  }));
+  const room = canAddInlay(sectionId);
+  document.getElementById("add-inlay").disabled = !room;
+  document.getElementById("duplicate-inlay").disabled = !room || !activePattern();
 }
 
 function undoDesign() {
@@ -513,7 +800,8 @@ function undoDesign() {
   if (!previous) return;
   const saved = JSON.parse(previous);
   design.section = saved.section;
-  design.patterns = saved.patterns;
+  design.nextId = saved.nextId;
+  design.stacks = saved.stacks;
   restoring = true;
   publish();
   restoring = false;
@@ -568,6 +856,21 @@ function publish() {
 
   document.getElementById("section-note").textContent = sectionNoteFor(design.section);
   document.getElementById("view-caption").textContent = `${SECTION_LABELS[design.section]} · 3D`;
+  drawStack();
+
+  const hasPattern = Boolean(pattern);
+  for (const id of ["shape-round", "shape-strip", "dot-diameter", "strip-length", "along-place"]) {
+    const node = document.getElementById(id);
+    if (node) node.disabled = !hasPattern;
+  }
+  if (!hasPattern) {
+    document.getElementById("pattern-note").textContent = "Add an inlay to start this stack.";
+    localStorage.setItem(STORAGE_KEY, current);
+    syncAddButton();
+    paintView();
+    return;
+  }
+
   document.getElementById("shape-round").setAttribute("aria-pressed", String(pattern.shape === "round"));
   document.getElementById("shape-strip").setAttribute("aria-pressed", String(pattern.shape === "strip"));
   document.getElementById("round-only").hidden = pattern.shape !== "round";
@@ -588,9 +891,10 @@ function publish() {
   }
 
   const material = materialById(pattern.material);
+  const stackCount = activeStack().items.length;
   document.getElementById("pattern-note").textContent = pattern.shape === "round"
-    ? `Round ${pattern.diameter.toFixed(3)} in · ${pattern.count} around · ${material.name}`
-    : `Strip ${pattern.length.toFixed(2)} × ${STRIP_WIDTH.toFixed(2)} in · ${pattern.count} around · ${material.name}`;
+    ? `Selected: round ${pattern.diameter.toFixed(3)} in · ${pattern.count} around · ${material.name}${stackCount > 1 ? ` · ${stackCount} in stack` : ""}`
+    : `Selected: strip ${pattern.length.toFixed(2)} × ${STRIP_WIDTH.toFixed(2)} in · ${pattern.count} around · ${material.name}${stackCount > 1 ? ` · ${stackCount} in stack` : ""}`;
 
   localStorage.setItem(STORAGE_KEY, current);
   syncAddButton();
@@ -630,11 +934,15 @@ function openCopyDialog() {
 }
 
 function applyCopyPattern() {
-  const source = normalizePattern(activePattern(), design.section);
+  const source = fitStack(activeStack(), design.section);
   const targets = [...document.querySelectorAll("#copy-positions input:checked")].map((input) => input.value);
-  if (!targets.length) return;
+  if (!targets.length || !source.items.length) return;
   for (const id of targets) {
-    design.patterns[id] = normalizePattern({ ...source }, id);
+    const items = source.items.map((item) => normalizePattern({ ...item, id: design.nextId++ }, id));
+    design.stacks[id] = fitStack({
+      selectedId: items[0] ? items[0].id : null,
+      items,
+    }, id);
   }
   publish();
 }
@@ -659,13 +967,22 @@ function exportPattern(pattern, sectionId) {
   };
 }
 
+function exportStack(sectionId) {
+  const stack = fitStack(design.stacks[sectionId], sectionId);
+  return {
+    items: stack.items.map((item) => exportPattern(item, sectionId)),
+  };
+}
+
 function addToCue() {
   const positions = [...document.querySelectorAll("#stack-positions input:checked")].map((input) => input.value);
   if (!positions.length) return;
   const patterns = {};
   for (const id of positions) {
     if (id === "handle" && wrapBlocksHandle()) continue;
-    patterns[id] = exportPattern(activePattern(), id);
+    const exported = exportStack(id);
+    if (!exported.items.length) continue;
+    patterns[id] = exported;
   }
   if (!Object.keys(patterns).length) return;
   const payload = { positions: Object.keys(patterns), patterns };
@@ -855,15 +1172,16 @@ function paintView() {
   if (!SectionView) return;
   const cue = cueContext();
   const layout = previewLayout(cue);
-  const pattern = activePattern();
   const span = viewSpan(design.section, cue, layout);
   const x0 = span.x0;
   const x1 = span.x1;
   const bodyFill = hexToUnit(woodColor(design.section === "handle" ? cue.handleWood : cue.butt));
   const radiusAt = (x) => radiusAtLayout(x, layout);
   const points = componentPointSpecs(design.section, cue, layout, radiusAt);
-  const inlaySpec = sectionInlaySpec(design.section, pattern, layout, radiusAt);
-  if (inlaySpec) points.push(inlaySpec);
+  for (const pattern of activeStack().items) {
+    const inlaySpec = sectionInlaySpec(design.section, pattern, layout, radiusAt);
+    if (inlaySpec) points.push(inlaySpec);
+  }
   const breaks = [x0];
   const steps = Math.max(6, Math.ceil((x1 - x0) / 0.18));
   for (let i = 1; i < steps; i += 1) breaks.push(x0 + (x1 - x0) * (i / steps));

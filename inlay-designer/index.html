@@ -63,7 +63,15 @@
         <input id="along-place" type="range" min="0" max="100" step="1" value="50">
         <output id="along-out" for="along-place">Center</output>
       </label>
-      <p class="note">Spacing is even around the cue, starting at the top. Round sizes match the ring designer dots.</p>
+      <p class="note">Keep 0.05 in from each feature end and 0.02 in between inlays. Spacing around the cue is even, starting at the top.</p>
+
+      <h2>Stack</h2>
+      <p id="stack-note" class="note">Build several inlays on this section. Select one to edit. Butt end is toward the top of the list.</p>
+      <div class="add-row">
+        <button type="button" id="add-inlay">Add inlay</button>
+        <button type="button" id="duplicate-inlay">Duplicate selected</button>
+      </div>
+      <ol id="stack"></ol>
     </section>
 
     <div class="stage">
@@ -87,7 +95,7 @@
             <span id="pattern-note">Round inlays · 8 around</span>
           </div>
           <div class="placement">
-            <p class="placement-title">Add this pattern to</p>
+            <p class="placement-title">Add this stack to</p>
             <div class="stack-positions" id="stack-positions">
               <label class="sheet-option"><input type="checkbox" value="sleeve" checked> Butt sleeve</label>
               <label class="sheet-option"><input type="checkbox" value="windows"> Windows</label>
@@ -98,7 +106,7 @@
           </div>
           <div class="title-actions">
             <button type="button" id="undo-inlay" disabled>Undo</button>
-            <button type="button" id="copy-pattern">Copy pattern</button>
+            <button type="button" id="copy-pattern">Copy stack</button>
             <div class="cue-actions">
               <button type="button" id="add-to-cue">Add to cue</button>
               <a id="esc-cue" href="../index.html">ESC</a>
@@ -118,7 +126,7 @@
 
   <dialog id="copy-dialog">
     <form method="dialog" id="copy-form">
-      <p class="placement-title">Copy this pattern to</p>
+      <p class="placement-title">Copy this stack to</p>
       <div class="stack-positions" id="copy-positions"></div>
       <div class="title-actions">
         <button type="submit" value="copy">Copy</button>
@@ -130,6 +138,6 @@
   <script src="../catalog.js?v=21"></script>
   <script src="../cue3d.js?v=41"></script>
   <script src="materials.js?v=3"></script>
-  <script src="inlay-designer.js?v=8"></script>
+  <script src="inlay-designer.js?v=9"></script>
 </body>
 </html>
