@@ -540,10 +540,14 @@ function createCueView(target) {
   }
 
   function addPoints(data, build, mid, spec) {
+    if (spec.shape === "dot") {
+      addDots(data, build, mid, spec);
+      return;
+    }
     const count = spec.count;
     const rect = spec.shape === "rect";
     const baseHalf = spec.baseHalf || (count >= 6 ? 0.22 : 0.3);
-    const layers = spec.veneers.map((color, index) => ({
+    const layers = (spec.veneers || []).map((color, index) => ({
       color,
       extra: (spec.veneers.length - index) * 0.055,
       lift: 0.004 + index * 0.003,
@@ -552,7 +556,7 @@ function createCueView(target) {
       color: spec.fill,
       colorAt: spec.colorAt,
       extra: 0,
-      lift: 0.004 + spec.veneers.length * 0.003 + 0.003,
+      lift: 0.004 + (spec.veneers || []).length * 0.003 + 0.003,
     });
     const start = Math.PI / 2;
     for (let point = 0; point < count; point += 1) {
@@ -824,6 +828,55 @@ function createCueView(target) {
         pushTri(data, grid[i][j], grid[i + 1][j + 1], grid[i + 1][j]);
       }
     }
+  }
+
+  function addDots(data, build, mid, spec) {
+    const count = Math.max(1, spec.count || 1);
+    const diameter = Number(spec.diameter) || Math.abs((spec.x1 || 0) - (spec.x0 || 0)) || 0.078;
+    const rad = Math.max(0.02, diameter / 2);
+    const cx = Number.isFinite(Number(spec.center))
+      ? Number(spec.center)
+      : ((Number(spec.x0) || 0) + (Number(spec.x1) || 0)) / 2;
+    const lift = 0.006;
+    const start = Math.PI / 2;
+    const rings = 7;
+    const slices = 24;
+    const color = spec.fill || [0.15, 0.12, 0.1];
+    for (let point = 0; point < count; point += 1) {
+      const centerAngle = start + point * (Math.PI * 2 / count);
+      for (let i = 0; i < rings; i += 1) {
+        const r0 = rad * (i / rings);
+        const r1 = rad * ((i + 1) / rings);
+        for (let j = 0; j < slices; j += 1) {
+          const a0 = (j / slices) * Math.PI * 2;
+          const a1 = ((j + 1) / slices) * Math.PI * 2;
+          const v00 = dotVert(build, mid, cx, centerAngle, r0, a0, lift, color);
+          const v10 = dotVert(build, mid, cx, centerAngle, r0, a1, lift, color);
+          const v01 = dotVert(build, mid, cx, centerAngle, r1, a0, lift, color);
+          const v11 = dotVert(build, mid, cx, centerAngle, r1, a1, lift, color);
+          pushTri(data, v00, v10, v11);
+          pushTri(data, v00, v11, v01);
+        }
+      }
+    }
+  }
+
+  function dotVert(build, mid, cx, centerAngle, r, a, lift, color) {
+    const along = Math.cos(a) * r;
+    const around = Math.sin(a) * r;
+    const x = cx + along;
+    const bodyR = Math.max(0.05, build.radiusAt(x));
+    const angle = centerAngle + around / bodyR;
+    const wr = (bodyR + lift) * INCH;
+    const wx = (x - mid) * INCH;
+    const cos = Math.cos(angle);
+    const sin = Math.sin(angle);
+    return {
+      p: [wx, wr * cos, wr * sin],
+      n: [0, cos, sin],
+      c: color,
+      uv: [-1, 0],
+    };
   }
 
   function addWedge(data, build, mid, x0, x1, center, half0, half1, lift, color, colorAt, widthIn) {

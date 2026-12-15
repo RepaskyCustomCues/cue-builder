@@ -4,6 +4,11 @@ const CUE_STATE_KEY = "cuebuilder.v1";
 const DOT_DIAMETERS = [0.05, 0.078, 0.125];
 const STRIP_WIDTH = 0.05;
 const EDGE_CLEAR = 0.05;
+const BAND = 0.11;
+const HANDLE_IN = 13;
+const VENEER_ALONG = 0.045;
+const VENEER_AROUND = 0.035;
+const catalog = window.CUE_CATALOG || { points: [], woods: [], inlays: [], veneerColors: [], buttProfiles: [] };
 const SECTIONS = ["sleeve", "windows", "points", "forearm", "handle"];
 const SECTION_LABELS = {
   sleeve: "Butt sleeve",
@@ -106,13 +111,23 @@ function cueContext() {
     return {
       wrap: saved.wrap || "linen",
       sleeveLength: Number(saved.sleeveLength) || 3.5,
-      pointReach: Number(saved.pointReach) || 8,
+      pointReach: Number(saved.pointReach) || 7,
       points: saved.points || "four",
       windowedPoints: Boolean(saved.windowedPoints),
+      bridgedVeneers: Boolean(saved.bridgedVeneers),
       sleevePoints: saved.sleevePoints || "none",
+      sleeveInlayWidth: Number(saved.sleeveInlayWidth) || 0.32,
+      sleeveInlayLength: Number(saved.sleeveInlayLength) || 1.35,
       butt: saved.butt || "maple",
       handleWood: saved.handleWood || saved.butt || "maple",
       pointWood: saved.pointWood || "ebony",
+      epoxyColor: saved.epoxyColor || "#3e8f86",
+      veneers: String(saved.veneers || "0"),
+      veneer1: saved.veneer1 || "black",
+      veneer2: saved.veneer2 || "white",
+      veneer3: saved.veneer3 || "black",
+      buttProfile: saved.buttProfile || "standard",
+      taper: saved.taper || "pro",
     };
   } catch (error) {
     return defaultCueContext();
@@ -123,13 +138,23 @@ function defaultCueContext() {
   return {
     wrap: "linen",
     sleeveLength: 3.5,
-    pointReach: 8,
+    pointReach: 7,
     points: "four",
     windowedPoints: false,
+    bridgedVeneers: false,
     sleevePoints: "none",
+    sleeveInlayWidth: 0.32,
+    sleeveInlayLength: 1.35,
     butt: "maple",
     handleWood: "maple",
     pointWood: "ebony",
+    epoxyColor: "#3e8f86",
+    veneers: "0",
+    veneer1: "black",
+    veneer2: "white",
+    veneer3: "black",
+    buttProfile: "standard",
+    taper: "pro",
   };
 }
 
@@ -138,50 +163,157 @@ function wrapBlocksHandle() {
   return wrap === "leather" || wrap === "linen";
 }
 
-function pointCount() {
-  const id = cueContext().points;
-  if (id === "six") return 6;
-  if (id === "five") return 5;
-  if (id === "three") return 3;
-  if (id === "none") return 4;
-  return 4;
+function sectionNoteFor(sectionId) {
+  const cue = cueContext();
+  if (sectionId === "sleeve") {
+    if (cue.sleevePoints === "rectangles") return "Showing the current butt sleeve with its rectangular inlays. Add dots or strips on this sleeve.";
+    if (cue.sleevePoints !== "none" && cue.windowedPoints) return "Showing the current butt sleeve with its windowed points. Add dots or strips on this sleeve.";
+    if (cue.sleevePoints !== "none") return "Showing the current butt sleeve with its points. Add dots or strips on this sleeve.";
+    return "Showing the current butt sleeve wood. Add dots or strips on this sleeve.";
+  }
+  if (sectionId === "windows") {
+    if (cue.windowedPoints) return "Showing the current cue windows. Place inlays inside those openings.";
+    return "This cue has no windows yet. Turn on windowed points in Cue Forge to shape this feature.";
+  }
+  if (sectionId === "points") {
+    if (cue.points === "none") return "This cue has a plain forearm. Choose forearm points in Cue Forge to place inlays in the points.";
+    return "Showing the current forearm points. Place inlays inside the point wedges.";
+  }
+  if (sectionId === "forearm") {
+    if (cue.points !== "none") return "Showing the current forearm with its points. Add inlays on the forearm wood.";
+    return "Showing the current plain forearm. Add dots or strips on this forearm.";
+  }
+  return SECTION_NOTES[sectionId] || "";
+}
+
+function catalogFind(list, id, fallback) {
+  const items = list || [];
+  return items.find((item) => item.id === id) || items.find((item) => item.id === fallback) || items[0] || { id: fallback || "none", count: 0, fill: "#c4a574", endIn: 1.25 };
+}
+
+function pointStyle(id) {
+  return catalogFind(catalog.points, id, "four");
+}
+
+function pointCountFor(id) {
+  return Math.max(0, pointStyle(id).count || 0);
+}
+
+function woodColor(id) {
+  const fromMaterials = materialById(id);
+  if (fromMaterials) return fromMaterials.fill;
+  const wood = catalogFind(catalog.woods, id, "maple");
+  if (wood && wood.fill) return wood.fill;
+  const inlay = catalogFind(catalog.inlays, id, "ebony");
+  return inlay && inlay.fill ? inlay.fill : "#c4a574";
+}
+
+function previewLayout(cue) {
+  const profile = catalogFind(catalog.buttProfiles, cue.buttProfile, "standard");
+  const sleeveLength = Math.max(0.75, Number(cue.sleeveLength) || 3.5);
+  const pointReach = Math.min(10, Math.max(5, Math.round(Number(cue.pointReach) || 7)));
+  const cap = 1;
+  const buttRing1 = cap + BAND;
+  const sleeve0 = buttRing1;
+  const sleeve1 = sleeve0 + sleeveLength;
+  const sleeveRing1 = sleeve1 + BAND;
+  const wrap0 = sleeveRing1;
+  const wrap1 = wrap0 + HANDLE_IN;
+  const aJoint1 = wrap1 + BAND;
+  const collar1 = 29;
+  const ring0 = collar1 - 0.55;
+  const point1 = Math.min(aJoint1 + pointReach, ring0 - 0.08);
+  const sleevePoint = sleeve1 - (sleeve1 - sleeve0) * 0.75;
+  return {
+    cap,
+    sleeve0,
+    sleeve1,
+    sleevePoint,
+    wrap0,
+    wrap1,
+    aJoint1,
+    point1,
+    ring0,
+    collar1,
+    endDiameter: profile.endIn || 1.25,
+    jointDiameter: 0.842,
+    tipDiameter: 0.5,
+    x1: 58,
+  };
+}
+
+function radiusAtLayout(x, layout) {
+  const jointR = layout.jointDiameter / 2;
+  const buttR = layout.endDiameter / 2;
+  if (x <= layout.collar1) {
+    const t = x / layout.collar1;
+    return buttR + (jointR - buttR) * t;
+  }
+  return jointR;
 }
 
 function featureBounds(sectionId) {
   const cue = cueContext();
-  const sleeve = Math.max(0.75, Number(cue.sleeveLength) || 3.5);
-  const reach = Math.max(1, Number(cue.pointReach) || 8);
-  const windowDepth = cue.windowedPoints ? 0.55 : 0.45;
+  const layout = previewLayout(cue);
   if (sectionId === "sleeve") {
-    return { length: sleeve, radius0: 0.64, radius1: 0.58, kind: "full", count: 1, wood: cue.butt };
+    return {
+      x0: layout.sleeve0,
+      x1: layout.sleeve1,
+      length: layout.sleeve1 - layout.sleeve0,
+      kind: "sleeve",
+      wood: cue.butt,
+    };
   }
   if (sectionId === "handle") {
-    return { length: 13, radius0: 0.56, radius1: 0.52, kind: "full", count: 1, wood: cue.handleWood };
-  }
-  if (sectionId === "forearm") {
-    return { length: Math.max(2, reach * 0.85), radius0: 0.52, radius1: 0.42, kind: "full", count: 1, wood: cue.butt };
+    return {
+      x0: layout.wrap0,
+      x1: layout.wrap1,
+      length: layout.wrap1 - layout.wrap0,
+      kind: "handle",
+      wood: cue.handleWood,
+    };
   }
   if (sectionId === "windows") {
+    const onSleeve = cue.sleevePoints !== "none" && cue.sleevePoints !== "rectangles" && cue.windowedPoints;
+    if (onSleeve) {
+      const depth = Math.min(0.55, (layout.sleeve1 - layout.sleevePoint) * 0.35);
+      return {
+        x0: layout.sleeve1 - depth,
+        x1: layout.sleeve1,
+        length: depth,
+        kind: "windows",
+        wood: cue.pointWood,
+        bodyWood: cue.butt,
+        host: "sleeve",
+      };
+    }
+    const depth = cue.windowedPoints ? 0.55 : 0.45;
     return {
-      length: windowDepth,
-      radius0: 0.52,
-      radius1: 0.5,
-      kind: "sectors",
-      count: pointCount(),
-      sectorHalf: 0.22,
+      x0: layout.aJoint1,
+      x1: layout.aJoint1 + depth,
+      length: depth,
+      kind: "windows",
+      wood: cue.pointWood,
+      bodyWood: cue.butt,
+      host: "forearm",
+    };
+  }
+  if (sectionId === "points") {
+    return {
+      x0: layout.aJoint1,
+      x1: layout.point1,
+      length: Math.max(0.5, layout.point1 - layout.aJoint1),
+      kind: "points",
       wood: cue.pointWood,
       bodyWood: cue.butt,
     };
   }
   return {
-    length: Math.max(1.2, reach * 0.7),
-    radius0: 0.52,
-    radius1: 0.4,
-    kind: "sectors",
-    count: pointCount(),
-    sectorHalf: 0.26,
-    wood: cue.pointWood,
-    bodyWood: cue.butt,
+    x0: layout.aJoint1,
+    x1: layout.ring0,
+    length: Math.max(0.5, layout.ring0 - layout.aJoint1),
+    kind: "forearm",
+    wood: cue.butt,
   };
 }
 
@@ -356,7 +488,7 @@ function publish() {
     }
   }
 
-  document.getElementById("section-note").textContent = SECTION_NOTES[design.section];
+  document.getElementById("section-note").textContent = sectionNoteFor(design.section);
   document.getElementById("view-caption").textContent = `${SECTION_LABELS[design.section]} · 3D`;
   document.getElementById("shape-round").setAttribute("aria-pressed", String(pattern.shape === "round"));
   document.getElementById("shape-strip").setAttribute("aria-pressed", String(pattern.shape === "strip"));
@@ -464,59 +596,161 @@ function hexToUnit(hex) {
   ];
 }
 
-function woodFill(id) {
-  const material = materialById(id);
-  return material ? material.fill : "#f3e6c8";
-}
-
 function shadeRgb(rgb, angle) {
   const light = 0.78 + 0.22 * Math.max(0, Math.cos(angle - 0.35));
   return rgb.map((channel) => Math.min(1, channel * light));
 }
 
-function paintView() {
-  if (!SectionView) return;
-  const feature = featureBounds(design.section);
-  const pattern = activePattern();
-  const x0 = 0;
-  const x1 = feature.length;
-  const bodyFill = hexToUnit(woodFill(feature.bodyWood || feature.wood));
-  const pointFill = hexToUnit(woodFill(feature.wood));
-  const radiusAt = (x) => {
-    const t = (x - x0) / Math.max(0.001, x1 - x0);
-    return feature.radius0 + (feature.radius1 - feature.radius0) * Math.max(0, Math.min(1, t));
+function veneerIdsFor(cue) {
+  return [1, 2, 3].slice(0, Number(cue.veneers) || 0).map((layer) => cue[`veneer${layer}`]);
+}
+
+function veneerFills(ids) {
+  return ids.map((id) => {
+    const color = catalogFind(catalog.veneerColors, id, "black");
+    return hexToUnit(color.fill || "#332d33");
+  });
+}
+
+function pointWoodTip(x0, xTip, baseHalf, veneerCount) {
+  if (!veneerCount) return xTip;
+  const scale = (baseHalf + veneerCount * 0.055) / baseHalf;
+  return x0 + (xTip - x0) / scale;
+}
+
+function veneerTip(x0, x1, xLimit, baseHalf, extra) {
+  const scale = (baseHalf + extra) / baseHalf;
+  const xEnd = x0 + (x1 - x0) * scale;
+  if (xLimit == null) return xEnd;
+  return x1 >= x0 ? Math.min(xEnd, xLimit) : Math.max(xEnd, xLimit);
+}
+
+function makePointSpec(style, woodFillHex, veneerIds, xWide, xTip, xLimit, windowed, bridged, radiusAtWide) {
+  if (!style || !style.count) return null;
+  const baseHalf = style.count >= 6 ? 0.22 : 0.3;
+  const veneers = veneerFills(veneerIds);
+  const woodTip = pointWoodTip(xWide, xTip, baseHalf, veneers.length);
+  const dir = woodTip >= xWide ? 1 : -1;
+  const windowedOn = Boolean(windowed) && veneers.length > 0;
+  const windowAlong = windowedOn ? 0.055 * Math.max(0.4, radiusAtWide) : VENEER_ALONG;
+  return {
+    count: style.count,
+    x0: xWide,
+    x1: woodTip,
+    woodStart: windowedOn ? xWide + dir * veneers.length * windowAlong : xWide,
+    xLimit,
+    baseHalf,
+    layerStarts: veneers.map((_, index) => (windowedOn ? xWide + dir * index * windowAlong : xWide)),
+    layerEnds: veneers.map((_, index) => veneerTip(xWide, woodTip, xLimit, baseHalf, (veneers.length - index) * 0.055)),
+    fill: hexToUnit(woodFillHex),
+    veneers,
+    windowed: windowedOn,
+    veneerAlong: windowAlong,
+    bridged: Boolean(bridged) && veneers.length > 0 && style.count > 1,
   };
-  const points = [];
-  if (feature.kind === "sectors") {
-    if (design.section === "points") {
-      points.push({
-        count: feature.count,
-        x0,
-        x1: x1 * 0.98,
-        woodStart: x0,
-        baseHalf: feature.sectorHalf,
-        fill: pointFill,
-        veneers: [],
-        layerPads: [],
-      });
-    } else if (design.section === "windows") {
-      points.push({
-        shape: "rect",
-        count: feature.count,
-        x0: x0 + EDGE_CLEAR * 0.5,
-        x1: x1 - EDGE_CLEAR * 0.5,
-        widthIn: feature.sectorHalf * 2 * feature.radius0,
-        baseHalf: feature.sectorHalf,
-        fill: pointFill,
-        veneers: [],
-        layerPads: [],
-      });
+}
+
+function makeRectSpec(cue, count, woodFillHex, veneerIds, layout) {
+  if (!count) return null;
+  const veneers = veneerFills(veneerIds);
+  const layers = veneers.length;
+  const room = Math.max(0, (layout.sleeve1 - layout.sleeve0) - 0.3);
+  const pads = layers ? Math.min(layers * VENEER_ALONG, Math.max(0, room - 0.12) / 2) : 0;
+  const padEach = layers ? pads / layers : 0;
+  const maxLength = Math.max(0.2, (layout.sleeve1 - layout.sleeve0) - 0.3 - pads * 2);
+  const length = Math.min(cue.sleeveInlayLength || 1.35, maxLength);
+  const mid = (layout.sleeve0 + layout.sleeve1) / 2;
+  const x0 = mid - length / 2;
+  const x1 = mid + length / 2;
+  if (x1 - x0 < 0.02) return null;
+  const thinRadius = radiusAtLayout(x1, layout);
+  const widthIn = cue.sleeveInlayWidth || 0.32;
+  return {
+    shape: "rect",
+    count,
+    x0,
+    x1,
+    widthIn,
+    veneerAroundIn: VENEER_AROUND,
+    baseHalf: (widthIn / 2) / Math.max(thinRadius, 0.05),
+    layerPads: veneers.map((_, index) => (veneers.length - index) * padEach),
+    fill: hexToUnit(woodFillHex),
+    veneers,
+  };
+}
+
+function componentPointSpecs(sectionId, cue, layout, radiusAt) {
+  const veneerIds = veneerIdsFor(cue);
+  const inlayFill = woodColor(cue.pointWood);
+  const forearmStyle = pointStyle(cue.points);
+  const sleeveStyle = cue.sleevePoints === "rectangles"
+    ? null
+    : pointStyle(cue.sleevePoints === "none" ? "none" : (cue.sleevePoints || cue.points));
+  const specs = [];
+  if (sectionId === "sleeve") {
+    if (cue.sleevePoints === "rectangles") {
+      const rect = makeRectSpec(cue, pointCountFor(cue.points), inlayFill, veneerIds, layout);
+      if (rect) specs.push(rect);
+    } else if (sleeveStyle && sleeveStyle.count) {
+      const spec = makePointSpec(
+        sleeveStyle,
+        inlayFill,
+        veneerIds,
+        layout.sleeve1,
+        layout.sleevePoint,
+        layout.sleeve0 + 0.03,
+        cue.windowedPoints,
+        cue.bridgedVeneers,
+        radiusAt(layout.sleeve1)
+      );
+      if (spec) specs.push(spec);
+    }
+  } else if (sectionId === "forearm" || sectionId === "points" || sectionId === "windows") {
+    if (forearmStyle && forearmStyle.count) {
+      const spec = makePointSpec(
+        forearmStyle,
+        inlayFill,
+        veneerIds,
+        layout.aJoint1,
+        layout.point1,
+        layout.ring0 - 0.05,
+        cue.windowedPoints,
+        cue.bridgedVeneers,
+        radiusAt(layout.aJoint1)
+      );
+      if (spec) specs.push(spec);
     }
   }
-  const inlaySpec = sectionInlaySpec(feature, pattern, radiusAt);
+  return specs;
+}
+
+function viewSpan(sectionId, cue, layout) {
+  if (sectionId === "sleeve") return { x0: layout.sleeve0, x1: layout.sleeve1 };
+  if (sectionId === "handle") return { x0: layout.wrap0, x1: layout.wrap1 };
+  if (sectionId === "windows") {
+    const feature = featureBounds("windows");
+    if (feature.host === "sleeve") return { x0: layout.sleeve0, x1: layout.sleeve1 };
+    return { x0: layout.aJoint1, x1: layout.ring0 };
+  }
+  if (sectionId === "points") return { x0: layout.aJoint1, x1: Math.max(layout.point1, layout.aJoint1 + 1) };
+  return { x0: layout.aJoint1, x1: layout.ring0 };
+}
+
+function paintView() {
+  if (!SectionView) return;
+  const cue = cueContext();
+  const layout = previewLayout(cue);
+  const pattern = activePattern();
+  const span = viewSpan(design.section, cue, layout);
+  const x0 = span.x0;
+  const x1 = span.x1;
+  const bodyFill = hexToUnit(woodColor(design.section === "handle" ? cue.handleWood : cue.butt));
+  const radiusAt = (x) => radiusAtLayout(x, layout);
+  const points = componentPointSpecs(design.section, cue, layout, radiusAt);
+  const inlaySpec = sectionInlaySpec(design.section, pattern, layout, radiusAt);
   if (inlaySpec) points.push(inlaySpec);
   const breaks = [x0];
-  const steps = Math.max(4, Math.ceil((x1 - x0) / 0.2));
+  const steps = Math.max(6, Math.ceil((x1 - x0) / 0.18));
   for (let i = 1; i < steps; i += 1) breaks.push(x0 + (x1 - x0) * (i / steps));
   breaks.push(x1);
   SectionView.update({
@@ -525,46 +759,57 @@ function paintView() {
     flatEnd: true,
     breaks,
     radiusAt,
-    linenDetail: null,
-    colorAt: (x, angle) => ({ rgb: shadeRgb(bodyFill, angle), uv: [-1, 0] }),
+    linenDetail: design.section === "handle" && cue.wrap === "linen"
+      ? { x0, x1, step: 0.02 }
+      : null,
+    colorAt: (x, angle) => {
+      if (design.section === "handle" && cue.wrap === "leather") {
+        return { rgb: shadeRgb(hexToUnit("#6a3a22"), angle), uv: [-1, 0] };
+      }
+      return { rgb: shadeRgb(bodyFill, angle), uv: [-1, 0] };
+    },
     points,
   });
   syncViewZoom();
 }
 
-function sectionInlaySpec(feature, pattern, radiusAt) {
+function sectionInlaySpec(sectionId, pattern, layout, radiusAt) {
   const material = materialById(pattern.material) || materialById("ebony");
+  const feature = featureBounds(sectionId);
   const span = feature.length;
-  const center = pattern.along * span;
-  let x0;
-  let x1;
-  let widthIn;
+  const center = feature.x0 + pattern.along * span;
   if (pattern.shape === "strip") {
     const maxLen = Math.max(STRIP_WIDTH, span - EDGE_CLEAR * 2);
     const length = Math.min(pattern.length, maxLen);
-    x0 = Math.max(EDGE_CLEAR, center - length / 2);
-    x1 = Math.min(span - EDGE_CLEAR, center + length / 2);
-    widthIn = STRIP_WIDTH;
-  } else {
-    const radius = Math.max(0.025, (pattern.diameter || 0.078) / 2);
-    x0 = Math.max(EDGE_CLEAR * 0.5, center - radius);
-    x1 = Math.min(span - EDGE_CLEAR * 0.5, center + radius);
-    widthIn = pattern.diameter || 0.078;
+    const x0 = Math.max(feature.x0 + EDGE_CLEAR, center - length / 2);
+    const x1 = Math.min(feature.x1 - EDGE_CLEAR, center + length / 2);
+    if (x1 - x0 < 0.015) return null;
+    const thinRadius = Math.max(0.05, radiusAt((x0 + x1) / 2));
+    return {
+      shape: "rect",
+      decorative: true,
+      count: pattern.count,
+      x0,
+      x1,
+      widthIn: STRIP_WIDTH,
+      veneerAroundIn: 0,
+      baseHalf: (STRIP_WIDTH / 2) / thinRadius,
+      layerPads: [],
+      fill: hexToUnit(material.fill),
+      veneers: [],
+    };
   }
-  if (x1 - x0 < 0.015) return null;
-  const thinRadius = Math.max(0.05, radiusAt((x0 + x1) / 2));
+  const diameter = pattern.diameter || 0.078;
+  const radius = Math.max(0.025, diameter / 2);
   return {
-    shape: "rect",
+    shape: "dot",
     decorative: true,
     count: pattern.count,
-    x0,
-    x1,
-    widthIn,
-    veneerAroundIn: 0,
-    baseHalf: (widthIn / 2) / thinRadius,
-    layerPads: [],
+    diameter,
+    center,
+    x0: center - radius,
+    x1: center + radius,
     fill: hexToUnit(material.fill),
-    colorAt: null,
     veneers: [],
   };
 }

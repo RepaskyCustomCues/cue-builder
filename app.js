@@ -3408,31 +3408,43 @@ function decorativeInlaySpecs(layout) {
       const length = Math.min(pattern.length, maxLen);
       x0 = Math.max(span.x0 + INLAY_EDGE_CLEAR, center - length / 2);
       x1 = Math.min(span.x1 - INLAY_EDGE_CLEAR, center + length / 2);
-      widthIn = INLAY_STRIP_WIDTH;
+      const thinRadius = radiusInches((x0 + x1) / 2, layout, state.taper);
+      specs.push({
+        shape: "rect",
+        decorative: true,
+        count: pattern.count,
+        x0,
+        x1,
+        widthIn: INLAY_STRIP_WIDTH,
+        veneerAroundIn: 0,
+        baseHalf: (INLAY_STRIP_WIDTH / 2) / Math.max(thinRadius, 0.05),
+        layerPads: [],
+        fill: hexToUnit(pattern.fill),
+        fillHex: pattern.fill,
+        colorAt: null,
+        veneers: [],
+        wood: { id: pattern.material, fill: pattern.fill, photo: null, grain: "straight" },
+      });
     } else {
-      const radius = Math.max(0.05, (pattern.diameter || 0.078) / 2);
-      x0 = Math.max(span.x0 + INLAY_EDGE_CLEAR, center - radius);
-      x1 = Math.min(span.x1 - INLAY_EDGE_CLEAR, center + radius);
-      widthIn = pattern.diameter || 0.078;
+      const diameter = pattern.diameter || 0.078;
+      const radius = Math.max(0.025, diameter / 2);
+      x0 = Math.max(span.x0 + INLAY_EDGE_CLEAR * 0.5, center - radius);
+      x1 = Math.min(span.x1 - INLAY_EDGE_CLEAR * 0.5, center + radius);
+      if (x1 - x0 < 0.02) continue;
+      specs.push({
+        shape: "dot",
+        decorative: true,
+        count: pattern.count,
+        diameter,
+        center,
+        x0,
+        x1,
+        fill: hexToUnit(pattern.fill),
+        fillHex: pattern.fill,
+        veneers: [],
+        wood: { id: pattern.material, fill: pattern.fill, photo: null, grain: "straight" },
+      });
     }
-    if (x1 - x0 < 0.02) continue;
-    const thinRadius = radiusInches((x0 + x1) / 2, layout, state.taper);
-    specs.push({
-      shape: "rect",
-      decorative: true,
-      count: pattern.count,
-      x0,
-      x1,
-      widthIn,
-      veneerAroundIn: 0,
-      baseHalf: (widthIn / 2) / Math.max(thinRadius, 0.05),
-      layerPads: [],
-      fill: hexToUnit(pattern.fill),
-      fillHex: pattern.fill,
-      colorAt: null,
-      veneers: [],
-      wood: { id: pattern.material, fill: pattern.fill, photo: null, grain: "straight" },
-    });
   }
   return specs;
 }
