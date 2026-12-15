@@ -169,6 +169,13 @@ h1 {
   padding: 0 4px 6px;
 }
 
+.stage-tools-start {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
 .view-tools {
   display: flex;
   gap: 8px;

@@ -5,7 +5,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Repasky Custom Cues Cue Forge</title>
-  <link rel="stylesheet" href="styles.css?v=44">
+  <link rel="stylesheet" href="styles.css?v=45">
 </head>
 <body>
   <header class="page-header">
@@ -193,10 +193,17 @@
       <section class="stage" aria-label="Cue preview">
         <div class="stage-model">
           <div class="stage-tools">
-            <div class="view-tools" role="group" aria-label="Cue view">
-              <button type="button" data-view="top" aria-pressed="false">Top</button>
-              <button type="button" data-view="right" aria-pressed="false">Right</button>
-              <button type="button" data-view="iso" aria-pressed="false">Isometric</button>
+            <div class="stage-tools-start">
+              <div class="view-tools" role="group" aria-label="Cue file">
+                <button type="button" id="save-cue">Save Cue</button>
+                <button type="button" id="open-cue">Open Cue</button>
+                <input id="open-cue-file" type="file" accept=".RCF,.rcf,application/json" hidden>
+              </div>
+              <div class="view-tools" role="group" aria-label="Cue view">
+                <button type="button" data-view="top" aria-pressed="false">Top</button>
+                <button type="button" data-view="right" aria-pressed="false">Right</button>
+                <button type="button" data-view="iso" aria-pressed="false">Isometric</button>
+              </div>
             </div>
             <div class="view-tools zoom-tools" role="group" aria-label="Cue zoom">
               <button type="button" id="cue-zoom-in" aria-label="Zoom in">+</button>
@@ -263,9 +270,6 @@
         <p class="disclaimer">One-off shop estimate. This page does not take payment.</p>
         <div class="actions">
           <button type="button" id="submit-design">Submit Design</button>
-          <button type="button" id="save-cue">Save Cue</button>
-          <button type="button" id="open-cue">Open Cue</button>
-          <input id="open-cue-file" type="file" accept=".RCF,.rcf,application/json" hidden>
           <button type="button" id="ring-design">Ring Design</button>
           <button type="button" id="copy-spec">Copy build sheet</button>
           <button type="button" id="print-spec" class="secondary">Print</button>
