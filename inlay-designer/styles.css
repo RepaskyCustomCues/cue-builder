@@ -260,6 +260,29 @@ button[aria-pressed="true"] {
   cursor: grab;
 }
 
+.layer-size {
+  display: inline-grid;
+  grid-template-columns: auto auto auto;
+  gap: 2px 4px;
+  align-items: center;
+  margin: 4px 0 0;
+  color: var(--ink);
+  font-size: 0.75rem;
+  cursor: default;
+}
+
+.layer-size input {
+  width: 4.2rem;
+  min-width: 0;
+  margin: 0;
+  padding: 2px 4px;
+  font-size: 0.85rem;
+}
+
+.layer-size-unit {
+  color: var(--muted);
+}
+
 #stack li.is-dragging .layer { opacity: 0.4; }
 
 #stack li.is-drop-before .layer { box-shadow: inset 0 3px 0 #1c2430; }

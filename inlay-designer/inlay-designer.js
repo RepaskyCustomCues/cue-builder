@@ -35,8 +35,6 @@ const SectionView = window.createCueView
 const countInput = document.getElementById("inlay-count");
 const angleInput = document.getElementById("inlay-angle");
 const startAngleInput = document.getElementById("start-angle");
-const diameterInput = document.getElementById("dot-diameter");
-const lengthInput = document.getElementById("strip-length");
 const alongInput = document.getElementById("along-place");
 const alongOut = document.getElementById("along-out");
 const stackList = document.getElementById("stack");
@@ -687,18 +685,6 @@ function bindControls() {
     pattern.count = clampInt(Math.round(360 / spacing), 1, 36);
     publish();
   });
-  diameterInput.addEventListener("change", () => {
-    const pattern = activePattern();
-    if (!pattern) return;
-    pattern.diameter = Number(diameterInput.value);
-    publish();
-  });
-  lengthInput.addEventListener("change", () => {
-    const pattern = activePattern();
-    if (!pattern) return;
-    pattern.length = Number(lengthInput.value);
-    publish();
-  });
   alongInput.addEventListener("input", () => {
     const stack = activeStack();
     stack.along = clampNum(alongInput.value, 0, 100, 50) / 100;
@@ -723,6 +709,7 @@ function bindControls() {
       removeStackAt(Number(removeStackBtn.dataset.removeStack));
       return;
     }
+    if (event.target.closest("[data-size-id]")) return;
     const row = event.target.closest(".layer");
     if (!row) return;
     const id = Number(row.dataset.id);
@@ -748,16 +735,42 @@ function bindControls() {
     stack.gaps[index] = clampNum(input.value, GAP_CLEAR, 12, GAP_CLEAR);
     publish();
   };
+  const applySizeInput = (input) => {
+    const id = Number(input.dataset.sizeId);
+    const stack = activeStack();
+    const item = stack.items.find((entry) => entry.id === id);
+    if (!item) return;
+    stack.selectedId = id;
+    if (item.shape === "strip" || input.dataset.sizeKind === "length") {
+      item.length = clampNum(input.value, STRIP_WIDTH, maxStripLength(design.section), item.length || 0.5);
+    } else {
+      item.diameter = nearest(Number(input.value), DOT_DIAMETERS, item.diameter || 0.078);
+    }
+    publish();
+  };
   stackList.addEventListener("change", (event) => {
-    const input = event.target.closest("[data-gap-index]");
-    if (input) applyGapInput(input);
+    const gap = event.target.closest("[data-gap-index]");
+    if (gap) {
+      applyGapInput(gap);
+      return;
+    }
+    const size = event.target.closest("[data-size-id]");
+    if (size) applySizeInput(size);
   });
   stackList.addEventListener("keydown", (event) => {
-    const input = event.target.closest("[data-gap-index]");
-    if (!input || event.key !== "Enter") return;
-    event.preventDefault();
-    applyGapInput(input);
-    input.blur();
+    const gap = event.target.closest("[data-gap-index]");
+    if (gap && event.key === "Enter") {
+      event.preventDefault();
+      applyGapInput(gap);
+      gap.blur();
+      return;
+    }
+    const size = event.target.closest("[data-size-id]");
+    if (size && event.key === "Enter") {
+      event.preventDefault();
+      applySizeInput(size);
+      size.blur();
+    }
   });
   bindStackDrag();
   paintStackNote();
@@ -959,6 +972,7 @@ function bindStackDrag() {
       || event.target.closest("[data-remove]")
       || event.target.closest("[data-move]")
       || event.target.closest("[data-stack-index]")
+      || event.target.closest("[data-size-id]")
     ) {
       event.preventDefault();
       return;
@@ -1044,6 +1058,37 @@ function gapRow(index, value) {
   return row;
 }
 
+function sizeField(item, index, sectionId) {
+  const label = document.createElement("label");
+  label.className = "layer-size";
+  const caption = document.createElement("span");
+  const input = document.createElement("input");
+  input.type = "number";
+  input.dataset.sizeId = String(item.id);
+  if (item.shape === "strip") {
+    caption.textContent = "Length";
+    input.dataset.sizeKind = "length";
+    input.min = String(STRIP_WIDTH);
+    input.max = String(maxStripLength(sectionId).toFixed(2));
+    input.step = "0.01";
+    input.value = Number(item.length).toFixed(2);
+    input.setAttribute("aria-label", `Strip length in inches for inlay ${index + 1}`);
+  } else {
+    caption.textContent = "Diameter";
+    input.dataset.sizeKind = "diameter";
+    input.min = String(DOT_DIAMETERS[0]);
+    input.max = String(DOT_DIAMETERS[DOT_DIAMETERS.length - 1]);
+    input.step = "0.001";
+    input.value = Number(item.diameter).toFixed(3);
+    input.setAttribute("aria-label", `Dot diameter in inches for inlay ${index + 1}`);
+  }
+  const unit = document.createElement("span");
+  unit.className = "layer-size-unit";
+  unit.textContent = "in";
+  label.append(caption, input, unit);
+  return label;
+}
+
 function stackHeaderRow(index, selected, canRemove) {
   const row = document.createElement("li");
   row.className = `stack-header${selected ? " is-selected" : " is-collapsed"}`;
@@ -1094,9 +1139,9 @@ function drawStack() {
       title.textContent = `${index + 1}. ${material.name}`;
       const detail = document.createElement("small");
       detail.textContent = item.shape === "round"
-        ? `${item.diameter.toFixed(3)} in dots · ${item.count} around`
-        : `${item.length.toFixed(2)} × ${STRIP_WIDTH.toFixed(2)} in strips · ${item.count} around`;
-      text.append(title, detail);
+        ? `Round · ${item.count} around`
+        : `Strip ${STRIP_WIDTH.toFixed(2)} in wide · ${item.count} around`;
+      text.append(title, detail, sizeField(item, index, sectionId));
       button.append(swatch, text);
       if (narrow && stack.items.length > 1) {
         const moves = document.createElement("span");
@@ -1128,12 +1173,11 @@ function drawStack() {
       if (index < gaps.length) rows.push(gapRow(index, gaps[index]));
     });
   });
-  const activeGap = document.activeElement && document.activeElement.dataset
-    ? document.activeElement.dataset.gapIndex
-    : null;
-  const activeGapValue = activeGap != null && document.activeElement
-    ? document.activeElement.value
-    : null;
+  const activeEl = document.activeElement;
+  const activeGap = activeEl && activeEl.dataset ? activeEl.dataset.gapIndex : null;
+  const activeGapValue = activeGap != null && activeEl ? activeEl.value : null;
+  const activeSizeId = activeEl && activeEl.dataset ? activeEl.dataset.sizeId : null;
+  const activeSizeValue = activeSizeId != null && activeEl ? activeEl.value : null;
   stackList.replaceChildren(...rows);
   if (activeGap != null) {
     const next = stackList.querySelector(`[data-gap-index="${activeGap}"]`);
@@ -1142,6 +1186,16 @@ function drawStack() {
       next.focus();
       if (typeof next.selectionStart === "number") {
         const cursor = activeGapValue == null ? next.value.length : activeGapValue.length;
+        next.setSelectionRange(cursor, cursor);
+      }
+    }
+  } else if (activeSizeId != null) {
+    const next = stackList.querySelector(`[data-size-id="${activeSizeId}"]`);
+    if (next) {
+      if (activeSizeValue != null) next.value = activeSizeValue;
+      next.focus();
+      if (typeof next.selectionStart === "number") {
+        const cursor = activeSizeValue == null ? next.value.length : activeSizeValue.length;
         next.setSelectionRange(cursor, cursor);
       }
     }
@@ -1200,7 +1254,7 @@ function publish() {
 
   const hasPattern = Boolean(pattern);
   const stack = activeStack();
-  for (const id of ["shape-round", "shape-strip", "dot-diameter", "strip-length"]) {
+  for (const id of ["shape-round", "shape-strip"]) {
     const node = document.getElementById(id);
     if (node) node.disabled = !hasPattern;
   }
@@ -1223,16 +1277,11 @@ function publish() {
 
   document.getElementById("shape-round").setAttribute("aria-pressed", String(pattern.shape === "round"));
   document.getElementById("shape-strip").setAttribute("aria-pressed", String(pattern.shape === "strip"));
-  document.getElementById("round-only").hidden = pattern.shape !== "round";
-  document.getElementById("strip-only").hidden = pattern.shape !== "strip";
 
   countInput.disabled = rule.lockCount;
   angleInput.disabled = rule.lockCount;
   if (document.activeElement !== countInput) countInput.value = String(pattern.count);
   if (document.activeElement !== angleInput) angleInput.value = (360 / pattern.count).toFixed(1);
-  diameterInput.value = pattern.diameter.toFixed(3);
-  lengthInput.max = String(maxStripLength(design.section).toFixed(2));
-  if (document.activeElement !== lengthInput) lengthInput.value = pattern.length.toFixed(2);
 
   for (const button of document.querySelectorAll("#materials .material-tile")) {
     button.setAttribute("aria-pressed", String(button.dataset.material === pattern.material));
