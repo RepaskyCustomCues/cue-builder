@@ -5,7 +5,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Inlay Designer · Repasky Custom Cues</title>
-  <link rel="stylesheet" href="styles.css?v=10">
+  <link rel="stylesheet" href="styles.css?v=11">
 </head>
 <body>
   <header class="page-header">
@@ -28,12 +28,6 @@
       <p id="section-note" class="note">Inlays sit in the butt sleeve wood.</p>
       <p id="handle-block" class="note" hidden>A leather or linen wrap is selected on the cue, so the handle cannot take inlays.</p>
 
-      <h2>Inlay shape</h2>
-      <div class="modes" role="group" aria-label="Inlay shape">
-        <button type="button" id="shape-round" aria-pressed="true">Round</button>
-        <button type="button" id="shape-strip">Strip</button>
-      </div>
-
       <label>Count around the cue
         <input id="inlay-count" type="number" min="1" max="36" step="1" value="8">
       </label>
@@ -44,13 +38,7 @@
         <input id="start-angle" type="number" min="0" max="360" step="0.1" value="0">
       </label>
 
-      <p class="note">Set each inlay’s diameter or strip length in the stack list. Strips are 0.05 in wide.</p>
-
-      <label>Stack center along the feature
-        <input id="along-place" type="range" min="0" max="100" step="1" value="50">
-        <output id="along-out" for="along-place">Center</output>
-      </label>
-      <p class="note">The slider moves the whole stack. Set spacing between inlays in the list. Keep 0.05 in from each feature end; outside edges stay at least 0.02 in apart.</p>
+      <p class="note">Set each inlay’s Round/Strip type and size in the stack list. Strips are 0.05 in wide. The stack center slider under each Stack header moves that stack. Keep 0.05 in from each feature end; outside edges stay at least 0.02 in apart.</p>
 
       <h2>Stacks</h2>
       <div class="add-row stack-top-actions">
@@ -121,6 +109,6 @@
   <script src="../catalog.js?v=21"></script>
   <script src="../cue3d.js?v=41"></script>
   <script src="materials.js?v=3"></script>
-  <script src="inlay-designer.js?v=27"></script>
+  <script src="inlay-designer.js?v=28"></script>
 </body>
 </html>

@@ -33,8 +33,6 @@ const SectionView = window.createCueView
 const countInput = document.getElementById("inlay-count");
 const angleInput = document.getElementById("inlay-angle");
 const startAngleInput = document.getElementById("start-angle");
-const alongInput = document.getElementById("along-place");
-const alongOut = document.getElementById("along-out");
 const stackList = document.getElementById("stack");
 
 buildMaterials();
@@ -639,18 +637,6 @@ function bindControls() {
       publish();
     });
   }
-  document.getElementById("shape-round").addEventListener("click", () => {
-    const pattern = activePattern();
-    if (!pattern) return;
-    pattern.shape = "round";
-    publish();
-  });
-  document.getElementById("shape-strip").addEventListener("click", () => {
-    const pattern = activePattern();
-    if (!pattern) return;
-    pattern.shape = "strip";
-    publish();
-  });
   countInput.addEventListener("input", () => {
     const pattern = activePattern();
     if (!pattern) return;
@@ -664,11 +650,6 @@ function bindControls() {
     pattern.count = clampInt(Math.round(360 / spacing), 1, 36);
     publish();
   });
-  alongInput.addEventListener("input", () => {
-    const stack = activeStack();
-    stack.along = clampNum(alongInput.value, 0, 100, 50) / 100;
-    publish();
-  });
   startAngleInput.addEventListener("change", () => {
     const stack = activeStack();
     stack.startAngle = clampNum(startAngleInput.value, 0, 360, 0);
@@ -680,7 +661,7 @@ function bindControls() {
   document.getElementById("duplicate-inlay").addEventListener("click", duplicateInlay);
   stackList.addEventListener("click", (event) => {
     const header = event.target.closest("[data-stack-index]");
-    if (header && !event.target.closest("[data-remove-stack]")) {
+    if (header && !event.target.closest("[data-remove-stack]") && !event.target.closest("[data-along-stack]")) {
       selectStack(Number(header.dataset.stackIndex));
       return;
     }
@@ -689,7 +670,18 @@ function bindControls() {
       removeStackAt(Number(removeStackBtn.dataset.removeStack));
       return;
     }
-    if (event.target.closest("[data-size-id]")) return;
+    if (event.target.closest("[data-size-id]") || event.target.closest("[data-along-stack]")) return;
+    const shapeBtn = event.target.closest("[data-shape-id]");
+    if (shapeBtn) {
+      const id = Number(shapeBtn.dataset.shapeId);
+      const stack = activeStack();
+      const item = stack.items.find((entry) => entry.id === id);
+      if (!item) return;
+      stack.selectedId = id;
+      item.shape = shapeBtn.dataset.shape === "strip" ? "strip" : "round";
+      publish();
+      return;
+    }
     const row = event.target.closest(".layer");
     if (!row) return;
     const id = Number(row.dataset.id);
@@ -707,6 +699,14 @@ function bindControls() {
     stack.selectedId = id;
     publish();
   });
+  const applyAlongInput = (input) => {
+    const index = Number(input.dataset.alongStack);
+    const feature = activeFeature();
+    if (!Number.isInteger(index) || !feature.stacks[index]) return;
+    feature.selected = index;
+    feature.stacks[index].along = clampNum(input.value, 0, 100, 50) / 100;
+    publish();
+  };
   const applyGapInput = (input) => {
     const index = Number(input.dataset.gapIndex);
     const stack = activeStack();
@@ -728,7 +728,16 @@ function bindControls() {
     }
     publish();
   };
+  stackList.addEventListener("input", (event) => {
+    const along = event.target.closest("[data-along-stack]");
+    if (along) applyAlongInput(along);
+  });
   stackList.addEventListener("change", (event) => {
+    const along = event.target.closest("[data-along-stack]");
+    if (along) {
+      applyAlongInput(along);
+      return;
+    }
     const gap = event.target.closest("[data-gap-index]");
     if (gap) {
       applyGapInput(gap);
@@ -991,6 +1000,10 @@ function bindStackDrag() {
       || event.target.closest("[data-move]")
       || event.target.closest("[data-stack-index]")
       || event.target.closest("[data-size-id]")
+      || event.target.closest("[data-shape-id]")
+      || event.target.closest("[data-along-stack]")
+      || event.target.closest(".stack-along")
+      || event.target.closest(".layer-actions")
     ) {
       event.preventDefault();
       return;
@@ -1104,16 +1117,18 @@ function sizeField(item, index, sectionId) {
   return label;
 }
 
-function stackHeaderRow(index, selected, canRemove) {
+function stackHeaderRow(index, selected, canRemove, along) {
   const row = document.createElement("li");
   row.className = `stack-header${selected ? " is-selected" : " is-collapsed"}`;
+  const top = document.createElement("div");
+  top.className = "stack-header-row";
   const button = document.createElement("button");
   button.type = "button";
   button.className = "stack-header-btn";
   button.dataset.stackIndex = String(index);
   button.setAttribute("aria-pressed", String(selected));
   button.textContent = `Stack ${index + 1}`;
-  row.append(button);
+  top.append(button);
   if (canRemove) {
     const remove = document.createElement("button");
     remove.type = "button";
@@ -1121,9 +1136,50 @@ function stackHeaderRow(index, selected, canRemove) {
     remove.dataset.removeStack = String(index);
     remove.textContent = "Remove";
     remove.setAttribute("aria-label", `Remove stack ${index + 1}`);
-    row.append(remove);
+    top.append(remove);
+  }
+  row.append(top);
+  if (selected) {
+    const alongWrap = document.createElement("label");
+    alongWrap.className = "stack-along";
+    const caption = document.createElement("span");
+    caption.textContent = "Stack center along feature";
+    const input = document.createElement("input");
+    input.type = "range";
+    input.min = "0";
+    input.max = "100";
+    input.step = "1";
+    input.value = String(Math.round(clampNum(along, 0, 1, 0.5) * 100));
+    input.dataset.alongStack = String(index);
+    input.setAttribute("aria-label", `Stack ${index + 1} center along the feature`);
+    const output = document.createElement("output");
+    output.dataset.alongOut = String(index);
+    output.textContent = alongLabel(along);
+    alongWrap.append(caption, input, output);
+    row.append(alongWrap);
   }
   return row;
+}
+
+function layerShapeControls(item) {
+  const actions = document.createElement("span");
+  actions.className = "layer-actions";
+  const shapes = document.createElement("span");
+  shapes.className = "layer-shapes";
+  shapes.setAttribute("role", "group");
+  shapes.setAttribute("aria-label", "Inlay shape");
+  for (const shape of ["round", "strip"]) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "layer-shape";
+    button.dataset.shapeId = String(item.id);
+    button.dataset.shape = shape;
+    button.setAttribute("aria-pressed", String(item.shape === shape));
+    button.textContent = shape === "round" ? "Round" : "Strip";
+    shapes.append(button);
+  }
+  actions.append(shapes);
+  return actions;
 }
 
 function drawStack() {
@@ -1134,7 +1190,7 @@ function drawStack() {
   const multi = feature.stacks.length > 1;
   feature.stacks.forEach((stack, stackIndex) => {
     const selected = stackIndex === feature.selected;
-    if (multi) rows.push(stackHeaderRow(stackIndex, selected, true));
+    rows.push(stackHeaderRow(stackIndex, selected, multi, stack.along));
     if (multi && !selected) return;
     const gaps = normalizeGaps(stack.gaps, stack.items.length, stack.items, sectionId);
     stack.items.forEach((item, index) => {
@@ -1157,7 +1213,7 @@ function drawStack() {
         ? `Round · ${item.count} around`
         : `Strip ${STRIP_WIDTH.toFixed(2)} in wide · ${item.count} around`;
       text.append(title, detail, sizeField(item, index, sectionId));
-      button.append(swatch, text);
+      const actions = layerShapeControls(item);
       if (narrow && stack.items.length > 1) {
         const moves = document.createElement("span");
         moves.className = "layer-move";
@@ -1174,14 +1230,16 @@ function drawStack() {
         down.disabled = index === stack.items.length - 1;
         down.setAttribute("aria-label", "Move this inlay toward the joint end");
         moves.append(up, down);
-        button.append(moves);
+        button.append(swatch, text, moves, actions);
+      } else {
+        button.append(swatch, text, actions);
       }
       if (stack.items.length > 1) {
         const remove = document.createElement("button");
         remove.type = "button";
         remove.dataset.remove = String(item.id);
         remove.textContent = "Remove";
-        button.append(remove);
+        actions.append(remove);
       }
       row.append(button);
       rows.push(row);
@@ -1193,8 +1251,16 @@ function drawStack() {
   const activeGapValue = activeGap != null && activeEl ? activeEl.value : null;
   const activeSizeId = activeEl && activeEl.dataset ? activeEl.dataset.sizeId : null;
   const activeSizeValue = activeSizeId != null && activeEl ? activeEl.value : null;
+  const activeAlong = activeEl && activeEl.dataset ? activeEl.dataset.alongStack : null;
+  const activeAlongValue = activeAlong != null && activeEl ? activeEl.value : null;
   stackList.replaceChildren(...rows);
-  if (activeGap != null) {
+  if (activeAlong != null) {
+    const next = stackList.querySelector(`[data-along-stack="${activeAlong}"]`);
+    if (next) {
+      if (activeAlongValue != null) next.value = activeAlongValue;
+      next.focus();
+    }
+  } else if (activeGap != null) {
     const next = stackList.querySelector(`[data-gap-index="${activeGap}"]`);
     if (next) {
       if (activeGapValue != null) next.value = activeGapValue;
@@ -1269,14 +1335,7 @@ function publish() {
 
   const hasPattern = Boolean(pattern);
   const stack = activeStack();
-  for (const id of ["shape-round", "shape-strip"]) {
-    const node = document.getElementById(id);
-    if (node) node.disabled = !hasPattern;
-  }
-  alongInput.disabled = false;
   startAngleInput.disabled = false;
-  if (document.activeElement !== alongInput) alongInput.value = String(Math.round((stack.along || 0.5) * 100));
-  alongOut.textContent = alongLabel(stack.along || 0.5);
   if (document.activeElement !== startAngleInput) {
     startAngleInput.value = Number(stackStartAngle(stack, design.section)).toFixed(1);
   }
@@ -1289,9 +1348,6 @@ function publish() {
     paintView();
     return;
   }
-
-  document.getElementById("shape-round").setAttribute("aria-pressed", String(pattern.shape === "round"));
-  document.getElementById("shape-strip").setAttribute("aria-pressed", String(pattern.shape === "strip"));
 
   countInput.disabled = rule.lockCount;
   angleInput.disabled = rule.lockCount;
