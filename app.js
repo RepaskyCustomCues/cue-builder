@@ -3353,6 +3353,11 @@ function absorbInlayDesign() {
     if (saved && saved.wrap) wrapId = saved.wrap;
   } catch (error) { /* keep default */ }
   if (incoming && Array.isArray(incoming.positions) && incoming.patterns) {
+    // Designer Apply sends replace:true with every section (including empties)
+    // so cleared sections and obsolete windows/points actually go away.
+    if (incoming.replace === true) {
+      INLAY_CHOICES.forEach((position) => { appliedInlays[position] = null; });
+    }
     incoming.positions.forEach((position) => {
       if (!INLAY_CHOICES.includes(position)) return;
       if (position === "handle" && (wrapId === "leather" || wrapId === "linen")) {
@@ -3361,7 +3366,7 @@ function absorbInlayDesign() {
       }
       const raw = Object.prototype.hasOwnProperty.call(incoming.patterns, position)
         ? incoming.patterns[position]
-        : incoming.patterns;
+        : null;
       if (raw == null) {
         appliedInlays[position] = null;
         return;

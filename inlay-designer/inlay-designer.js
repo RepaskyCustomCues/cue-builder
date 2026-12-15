@@ -1464,17 +1464,39 @@ function exportStack(sectionId) {
 }
 
 function addToCue() {
+  // Full replace of Cue Forge applied inlays, including empty sections and
+  // obsolete designer positions (windows / points) left from older builds.
+  const applied = {
+    sleeve: null,
+    windows: null,
+    points: null,
+    forearm: null,
+    handle: null,
+  };
   const positions = [];
   const patterns = {};
   for (const id of SECTIONS) {
     positions.push(id);
     if (id === "handle" && wrapBlocksHandle()) {
+      applied[id] = null;
       patterns[id] = { items: [] };
       continue;
     }
-    patterns[id] = exportStack(id);
+    const exported = exportStack(id);
+    applied[id] = exported.items.length ? exported : null;
+    patterns[id] = exported;
   }
-  const payload = { positions, patterns };
+  // Also clear obsolete keys in the hash payload so absorb wipes them.
+  for (const id of ["windows", "points"]) {
+    positions.push(id);
+    patterns[id] = { items: [] };
+  }
+  try {
+    localStorage.setItem("cuebuilder.applied-inlay", JSON.stringify(applied));
+  } catch (error) {
+    /* Cue Forge still receives the hash payload below. */
+  }
+  const payload = { positions, patterns, replace: true };
   window.location.href = `../index.html#inlaydesign=${encodeURIComponent(JSON.stringify(payload))}`;
 }
 
