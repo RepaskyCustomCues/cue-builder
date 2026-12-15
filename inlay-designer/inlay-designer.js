@@ -920,9 +920,20 @@ function removeInlay(id) {
   publish();
 }
 
+function emptyStack(sectionId, source) {
+  return fitStack({
+    selectedId: null,
+    along: Number.isFinite(Number(source && source.along)) ? Number(source.along) : 0.5,
+    gaps: [],
+    items: [],
+    startAngle: stackStartAngle(source || {}, sectionId),
+  }, sectionId);
+}
+
 function clearStack() {
   const feature = activeFeature();
-  feature.stacks[feature.selected] = fitStack(blankStack(design.nextId++, design.section), design.section);
+  const current = feature.stacks[feature.selected];
+  feature.stacks[feature.selected] = emptyStack(design.section, current);
   publish();
 }
 
@@ -1188,11 +1199,21 @@ function publish() {
   drawStack();
 
   const hasPattern = Boolean(pattern);
-  for (const id of ["shape-round", "shape-strip", "dot-diameter", "strip-length", "along-place", "start-angle"]) {
+  const stack = activeStack();
+  for (const id of ["shape-round", "shape-strip", "dot-diameter", "strip-length"]) {
     const node = document.getElementById(id);
     if (node) node.disabled = !hasPattern;
   }
+  alongInput.disabled = false;
+  startAngleInput.disabled = false;
+  if (document.activeElement !== alongInput) alongInput.value = String(Math.round((stack.along || 0.5) * 100));
+  alongOut.textContent = alongLabel(stack.along || 0.5);
+  if (document.activeElement !== startAngleInput) {
+    startAngleInput.value = Number(stackStartAngle(stack, design.section)).toFixed(1);
+  }
   if (!hasPattern) {
+    countInput.disabled = true;
+    angleInput.disabled = true;
     document.getElementById("pattern-note").textContent = "Add an inlay to start this stack.";
     localStorage.setItem(STORAGE_KEY, current);
     syncAddButton();
@@ -1212,12 +1233,6 @@ function publish() {
   diameterInput.value = pattern.diameter.toFixed(3);
   lengthInput.max = String(maxStripLength(design.section).toFixed(2));
   if (document.activeElement !== lengthInput) lengthInput.value = pattern.length.toFixed(2);
-  const stack = activeStack();
-  if (document.activeElement !== alongInput) alongInput.value = String(Math.round((stack.along || 0.5) * 100));
-  alongOut.textContent = alongLabel(stack.along || 0.5);
-  if (document.activeElement !== startAngleInput) {
-    startAngleInput.value = Number(stackStartAngle(stack, design.section)).toFixed(1);
-  }
 
   for (const button of document.querySelectorAll("#materials .material-tile")) {
     button.setAttribute("aria-pressed", String(button.dataset.material === pattern.material));
