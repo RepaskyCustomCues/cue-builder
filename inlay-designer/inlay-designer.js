@@ -778,16 +778,28 @@ function bindControls() {
   document.getElementById("add-inlay").addEventListener("click", addInlay);
   document.getElementById("duplicate-inlay").addEventListener("click", duplicateInlay);
   stackList.addEventListener("click", (event) => {
-    const remove = event.target.closest("[data-remove]");
-    if (remove) {
-      removeInlay(Number(remove.dataset.remove));
+    const row = event.target.closest(".layer");
+    if (!row) return;
+    const id = Number(row.dataset.id);
+    if (event.target.closest("[data-move]")) {
+      const move = event.target.closest("[data-move]");
+      shiftInlay(id, move.dataset.move === "down" ? 1 : -1);
       return;
     }
-    const row = event.target.closest("[data-id]");
-    if (!row) return;
+    const remove = event.target.closest("[data-remove]");
+    if (remove) {
+      removeInlay(id);
+      return;
+    }
     const stack = activeStack();
-    stack.selectedId = Number(row.dataset.id);
+    stack.selectedId = id;
     publish();
+  });
+  bindStackDrag();
+  paintStackNote();
+  window.matchMedia("(max-width: 860px)").addEventListener("change", () => {
+    paintStackNote();
+    drawStack();
   });
   document.getElementById("stack-positions").addEventListener("change", syncAddButton);
   document.getElementById("undo-inlay").addEventListener("click", undoDesign);
@@ -902,12 +914,103 @@ function removeInlay(id) {
   publish();
 }
 
+function paintStackNote() {
+  const note = document.getElementById("stack-note");
+  if (!note) return;
+  note.textContent = window.matchMedia("(max-width: 860px)").matches
+    ? "Use Up and Down to change the order. Butt end is above. Joint end is below."
+    : "Drag an inlay to change its order. Butt end is toward the top of the list. Joint end is toward the bottom.";
+}
+
+function bindStackDrag() {
+  let dragId = null;
+  const clearMarks = () => {
+    for (const item of stackList.children) item.classList.remove("is-dragging", "is-drop-before", "is-drop-after");
+  };
+  stackList.addEventListener("dragstart", (event) => {
+    const row = event.target.closest("li");
+    if (!row || event.target.closest("[data-remove]") || event.target.closest("[data-move]")) {
+      event.preventDefault();
+      return;
+    }
+    if (activeStack().items.length < 2) {
+      event.preventDefault();
+      return;
+    }
+    dragId = Number(row.dataset.id);
+    event.dataTransfer.effectAllowed = "move";
+    event.dataTransfer.setData("text/plain", row.dataset.id);
+    row.classList.add("is-dragging");
+  });
+  stackList.addEventListener("dragover", (event) => {
+    const row = event.target.closest("li");
+    if (!row || dragId == null) return;
+    event.preventDefault();
+    const after = event.clientY > row.getBoundingClientRect().top + row.offsetHeight / 2;
+    for (const item of stackList.children) {
+      item.classList.toggle("is-drop-before", item === row && !after && dragId !== Number(row.dataset.id));
+      item.classList.toggle("is-drop-after", item === row && after && dragId !== Number(row.dataset.id));
+    }
+  });
+  stackList.addEventListener("drop", (event) => {
+    const row = event.target.closest("li");
+    if (!row || dragId == null) return;
+    event.preventDefault();
+    const after = event.clientY > row.getBoundingClientRect().top + row.offsetHeight / 2;
+    const targetId = Number(row.dataset.id);
+    clearMarks();
+    moveInlay(dragId, targetId, after);
+    dragId = null;
+  });
+  stackList.addEventListener("dragend", () => {
+    dragId = null;
+    clearMarks();
+  });
+}
+
+function redistributeAlong(items, sectionId) {
+  const positions = items.map((item) => item.along).sort((a, b) => a - b);
+  items.forEach((item, index) => {
+    item.along = positions[index];
+  });
+  return items;
+}
+
+function shiftInlay(id, direction) {
+  const stack = activeStack();
+  const index = stack.items.findIndex((item) => item.id === id);
+  const target = index + direction;
+  if (index < 0 || target < 0 || target >= stack.items.length) return;
+  moveInlay(id, stack.items[target].id, direction > 0);
+}
+
+function moveInlay(id, targetId, after) {
+  const stack = activeStack();
+  if (id === targetId) return;
+  const from = stack.items.findIndex((item) => item.id === id);
+  if (from < 0) return;
+  const [item] = stack.items.splice(from, 1);
+  let to = stack.items.findIndex((entry) => entry.id === targetId);
+  if (to < 0) {
+    stack.items.splice(from, 0, item);
+    return;
+  }
+  if (after) to += 1;
+  stack.items.splice(to, 0, item);
+  redistributeAlong(stack.items, design.section);
+  stack.selectedId = id;
+  publish();
+}
+
 function drawStack() {
   const stack = activeStack();
   const sectionId = design.section;
+  const narrow = window.matchMedia("(max-width: 860px)").matches;
   stackList.replaceChildren(...stack.items.map((item, index) => {
     const material = materialById(item.material) || materialById("ebony");
     const row = document.createElement("li");
+    row.draggable = !narrow && stack.items.length > 1;
+    row.dataset.id = String(item.id);
     const button = document.createElement("div");
     button.className = `layer${item.id === stack.selectedId ? " is-selected" : ""}`;
     button.dataset.id = String(item.id);
@@ -924,6 +1027,24 @@ function drawStack() {
       : `${item.length.toFixed(2)} × ${STRIP_WIDTH.toFixed(2)} in strips · ${item.count} around · ${alongLabel(item.along)}`;
     text.append(title, detail);
     button.append(swatch, text);
+    if (narrow && stack.items.length > 1) {
+      const moves = document.createElement("span");
+      moves.className = "layer-move";
+      const up = document.createElement("button");
+      up.type = "button";
+      up.dataset.move = "up";
+      up.textContent = "Up";
+      up.disabled = index === 0;
+      up.setAttribute("aria-label", "Move this inlay toward the butt end");
+      const down = document.createElement("button");
+      down.type = "button";
+      down.dataset.move = "down";
+      down.textContent = "Down";
+      down.disabled = index === stack.items.length - 1;
+      down.setAttribute("aria-label", "Move this inlay toward the joint end");
+      moves.append(up, down);
+      button.append(moves);
+    }
     if (stack.items.length > 1) {
       const remove = document.createElement("button");
       remove.type = "button";
