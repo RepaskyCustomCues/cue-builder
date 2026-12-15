@@ -940,7 +940,7 @@ function removeInlay(id) {
 function emptyStack(sectionId, source) {
   return fitStack({
     selectedId: null,
-    along: Number.isFinite(Number(source && source.along)) ? Number(source.along) : 0.5,
+    along: source && Number.isFinite(Number(source.along)) ? Number(source.along) : 0.5,
     gaps: [],
     items: [],
     startAngle: stackStartAngle(source || {}, sectionId),
