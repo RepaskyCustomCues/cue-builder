@@ -19,15 +19,13 @@ const SECTION_NOTES = {
   forearm: "Inlays sit on the forearm wood between the points.",
   handle: "Inlays sit on the handle wood when there is no wrap.",
 };
-const VIEW_ZOOM_MAX = 6;
-
 const design = loadDesign();
 const history = [];
 let lastSnapshot = "";
 let restoring = false;
-let viewZoom = 1;
-let viewPanX = 0;
-let viewPanY = 0;
+const SectionView = window.createCueView
+  ? window.createCueView(document.getElementById("view-section"))
+  : null;
 
 const countInput = document.getElementById("inlay-count");
 const angleInput = document.getElementById("inlay-angle");
@@ -38,8 +36,8 @@ const alongOut = document.getElementById("along-out");
 
 buildMaterials();
 bindControls();
+if (SectionView && SectionView.resetView) SectionView.resetView();
 publish();
-window.addEventListener("resize", paintView);
 
 function blankPattern() {
   return {
@@ -155,31 +153,35 @@ function featureBounds(sectionId) {
   const reach = Math.max(1, Number(cue.pointReach) || 8);
   const windowDepth = cue.windowedPoints ? 0.55 : 0.45;
   if (sectionId === "sleeve") {
-    return { length: sleeve, radius: 0.62, kind: "full", count: 1, wood: cue.butt };
+    return { length: sleeve, radius0: 0.64, radius1: 0.58, kind: "full", count: 1, wood: cue.butt };
   }
   if (sectionId === "handle") {
-    return { length: 13, radius: 0.55, kind: "full", count: 1, wood: cue.handleWood };
+    return { length: 13, radius0: 0.56, radius1: 0.52, kind: "full", count: 1, wood: cue.handleWood };
   }
   if (sectionId === "forearm") {
-    return { length: Math.max(2, reach * 0.85), radius: 0.48, kind: "full", count: 1, wood: cue.butt };
+    return { length: Math.max(2, reach * 0.85), radius0: 0.52, radius1: 0.42, kind: "full", count: 1, wood: cue.butt };
   }
   if (sectionId === "windows") {
     return {
       length: windowDepth,
-      radius: 0.5,
+      radius0: 0.52,
+      radius1: 0.5,
       kind: "sectors",
       count: pointCount(),
       sectorHalf: 0.22,
       wood: cue.pointWood,
+      bodyWood: cue.butt,
     };
   }
   return {
     length: Math.max(1.2, reach * 0.7),
-    radius: 0.48,
+    radius0: 0.52,
+    radius1: 0.4,
     kind: "sectors",
     count: pointCount(),
     sectorHalf: 0.26,
     wood: cue.pointWood,
+    bodyWood: cue.butt,
   };
 }
 
@@ -196,7 +198,9 @@ function bindControls() {
     button.addEventListener("click", () => {
       const section = button.dataset.section;
       if (section === "handle" && wrapBlocksHandle()) return;
+      const changed = design.section !== section;
       design.section = section;
+      if (changed && SectionView && SectionView.resetView) SectionView.resetView();
       publish();
     });
   }
@@ -353,7 +357,7 @@ function publish() {
   }
 
   document.getElementById("section-note").textContent = SECTION_NOTES[design.section];
-  document.getElementById("view-caption").textContent = `${SECTION_LABELS[design.section]} · unrolled`;
+  document.getElementById("view-caption").textContent = `${SECTION_LABELS[design.section]} · 3D`;
   document.getElementById("shape-round").setAttribute("aria-pressed", String(pattern.shape === "round"));
   document.getElementById("shape-strip").setAttribute("aria-pressed", String(pattern.shape === "strip"));
   document.getElementById("round-only").hidden = pattern.shape !== "round";
@@ -451,303 +455,138 @@ function addToCue() {
   window.location.href = `../index.html#inlaydesign=${encodeURIComponent(JSON.stringify(payload))}`;
 }
 
+function hexToUnit(hex) {
+  const value = String(hex || "#c4a574").replace("#", "");
+  return [
+    parseInt(value.slice(0, 2), 16) / 255,
+    parseInt(value.slice(2, 4), 16) / 255,
+    parseInt(value.slice(4, 6), 16) / 255,
+  ];
+}
+
+function woodFill(id) {
+  const material = materialById(id);
+  return material ? material.fill : "#f3e6c8";
+}
+
+function shadeRgb(rgb, angle) {
+  const light = 0.78 + 0.22 * Math.max(0, Math.cos(angle - 0.35));
+  return rgb.map((channel) => Math.min(1, channel * light));
+}
+
 function paintView() {
-  const canvas = document.getElementById("view-section");
-  const { ctx, w, h } = prep(canvas);
-  clear(ctx, w, h);
+  if (!SectionView) return;
   const feature = featureBounds(design.section);
   const pattern = activePattern();
-  const margin = 36;
-  /* Around the cue runs left-right so angular spacing reads clearly. */
-  const worldAround = Math.PI * 2 * feature.radius;
-  const worldAlong = feature.length;
-  const fit = Math.min((w - margin * 2) / worldAround, (h - margin * 2) / worldAlong);
-  const scale = fit * viewZoom;
-  const mapW = worldAround * scale;
-  const mapH = worldAlong * scale;
-  const ox = (w - mapW) / 2 + viewPanX;
-  const oy = (h - mapH) / 2 + viewPanY;
-
-  ctx.fillStyle = "#f7f1e4";
-  ctx.fillRect(ox, oy, mapW, mapH);
-  drawWoodGrain(ctx, ox, oy, mapW, mapH, design.section);
-
-  ctx.save();
-  ctx.beginPath();
-  ctx.rect(ox, oy, mapW, mapH);
-  ctx.clip();
-
-  if (feature.kind === "sectors") drawSectors(ctx, ox, oy, mapW, mapH, feature);
-  drawEdgeGuides(ctx, ox, oy, mapW, mapH, feature);
-
-  const material = materialById(pattern.material);
-  const angles = inlayAngles(pattern.count);
-  const minDot = 7;
-  for (const angle of angles) {
-    const around = ((Math.PI / 2 - angle + Math.PI / pattern.count + Math.PI * 4) % (Math.PI * 2)) / (Math.PI * 2);
-    const cx = ox + around * mapW;
-    if (feature.kind === "sectors" && !angleInSector(angle, feature)) continue;
-    if (pattern.shape === "round") {
-      const cy = oy + pattern.along * mapH;
-      const r = Math.max(minDot, (pattern.diameter / 2) * scale);
-      const px = wrapX(cx, ox, mapW);
-      ctx.beginPath();
-      ctx.arc(px, cy, r + 2, 0, Math.PI * 2);
-      ctx.fillStyle = "rgba(255,255,255,0.85)";
-      ctx.fill();
-      ctx.beginPath();
-      ctx.arc(px, cy, r, 0, Math.PI * 2);
-      fillInlay(ctx, material);
-      ctx.lineWidth = 2;
-      ctx.strokeStyle = "#111";
-      ctx.stroke();
-    } else {
-      const half = (pattern.length / 2) * scale;
-      const cy = oy + pattern.along * mapH;
-      const stripW = Math.max(6, STRIP_WIDTH * scale);
-      const y0 = Math.max(oy + EDGE_CLEAR * scale, cy - half);
-      const y1 = Math.min(oy + mapH - EDGE_CLEAR * scale, cy + half);
-      const px = wrapX(cx, ox, mapW) - stripW / 2;
-      const ph = Math.max(4, y1 - y0);
-      roundedStrip(ctx, px - 2, y0 - 2, stripW + 4, ph + 4);
-      ctx.fillStyle = "rgba(255,255,255,0.85)";
-      ctx.fill();
-      roundedStrip(ctx, px, y0, stripW, ph);
-      fillInlay(ctx, material);
-      ctx.lineWidth = 1.5;
-      ctx.strokeStyle = "#111";
-      ctx.stroke();
+  const x0 = 0;
+  const x1 = feature.length;
+  const bodyFill = hexToUnit(woodFill(feature.bodyWood || feature.wood));
+  const pointFill = hexToUnit(woodFill(feature.wood));
+  const radiusAt = (x) => {
+    const t = (x - x0) / Math.max(0.001, x1 - x0);
+    return feature.radius0 + (feature.radius1 - feature.radius0) * Math.max(0, Math.min(1, t));
+  };
+  const points = [];
+  if (feature.kind === "sectors") {
+    if (design.section === "points") {
+      points.push({
+        count: feature.count,
+        x0,
+        x1: x1 * 0.98,
+        woodStart: x0,
+        baseHalf: feature.sectorHalf,
+        fill: pointFill,
+        veneers: [],
+        layerPads: [],
+      });
+    } else if (design.section === "windows") {
+      points.push({
+        shape: "rect",
+        count: feature.count,
+        x0: x0 + EDGE_CLEAR * 0.5,
+        x1: x1 - EDGE_CLEAR * 0.5,
+        widthIn: feature.sectorHalf * 2 * feature.radius0,
+        baseHalf: feature.sectorHalf,
+        fill: pointFill,
+        veneers: [],
+        layerPads: [],
+      });
     }
   }
-  ctx.restore();
-
-  ctx.strokeStyle = "#111";
-  ctx.lineWidth = 2;
-  ctx.strokeRect(ox + 0.5, oy + 0.5, mapW - 1, mapH - 1);
-  drawAxisLabels(ctx, ox, oy, mapW, mapH, feature);
+  const inlaySpec = sectionInlaySpec(feature, pattern, radiusAt);
+  if (inlaySpec) points.push(inlaySpec);
+  const breaks = [x0];
+  const steps = Math.max(4, Math.ceil((x1 - x0) / 0.2));
+  for (let i = 1; i < steps; i += 1) breaks.push(x0 + (x1 - x0) * (i / steps));
+  breaks.push(x1);
+  SectionView.update({
+    x0,
+    x1,
+    flatEnd: true,
+    breaks,
+    radiusAt,
+    linenDetail: null,
+    colorAt: (x, angle) => ({ rgb: shadeRgb(bodyFill, angle), uv: [-1, 0] }),
+    points,
+  });
   syncViewZoom();
 }
 
-function wrapX(x, ox, mapW) {
-  let next = x;
-  while (next < ox) next += mapW;
-  while (next > ox + mapW) next -= mapW;
-  return next;
-}
-
-function inlayAngles(count) {
-  const start = Math.PI / 2;
-  const step = (Math.PI * 2) / count;
-  return Array.from({ length: count }, (_, index) => start + index * step);
-}
-
-function angleInSector(angle, feature) {
-  const start = Math.PI / 2;
-  const step = (Math.PI * 2) / feature.count;
-  for (let i = 0; i < feature.count; i += 1) {
-    const center = start + i * step;
-    let delta = Math.abs(angle - center) % (Math.PI * 2);
-    if (delta > Math.PI) delta = Math.PI * 2 - delta;
-    if (delta <= feature.sectorHalf) return true;
+function sectionInlaySpec(feature, pattern, radiusAt) {
+  const material = materialById(pattern.material) || materialById("ebony");
+  const span = feature.length;
+  const center = pattern.along * span;
+  let x0;
+  let x1;
+  let widthIn;
+  if (pattern.shape === "strip") {
+    const maxLen = Math.max(STRIP_WIDTH, span - EDGE_CLEAR * 2);
+    const length = Math.min(pattern.length, maxLen);
+    x0 = Math.max(EDGE_CLEAR, center - length / 2);
+    x1 = Math.min(span - EDGE_CLEAR, center + length / 2);
+    widthIn = STRIP_WIDTH;
+  } else {
+    const radius = Math.max(0.025, (pattern.diameter || 0.078) / 2);
+    x0 = Math.max(EDGE_CLEAR * 0.5, center - radius);
+    x1 = Math.min(span - EDGE_CLEAR * 0.5, center + radius);
+    widthIn = pattern.diameter || 0.078;
   }
-  return false;
-}
-
-function drawSectors(ctx, ox, oy, mapW, mapH, feature) {
-  const start = Math.PI / 2;
-  const step = (Math.PI * 2) / feature.count;
-  for (let i = 0; i < feature.count; i += 1) {
-    const center = start + i * step;
-    const x = ox + ((Math.PI / 2 - center + Math.PI * 4) % (Math.PI * 2)) / (Math.PI * 2) * mapW;
-    const half = feature.sectorHalf / (Math.PI * 2) * mapW;
-    ctx.fillStyle = "rgba(34, 28, 25, 0.1)";
-    if (design.section === "points") {
-      ctx.beginPath();
-      ctx.moveTo(wrapX(x - half, ox, mapW), oy);
-      ctx.lineTo(wrapX(x, ox, mapW), oy + mapH);
-      ctx.lineTo(wrapX(x + half, ox, mapW), oy);
-      ctx.closePath();
-      ctx.fill();
-      ctx.strokeStyle = "rgba(17,17,17,0.4)";
-      ctx.lineWidth = 1;
-      ctx.stroke();
-    } else {
-      const left = wrapX(x - half, ox, mapW);
-      ctx.fillRect(left, oy, half * 2, mapH);
-      ctx.strokeStyle = "rgba(17,17,17,0.4)";
-      ctx.strokeRect(left + 0.5, oy + 0.5, half * 2 - 1, mapH - 1);
-    }
-  }
-}
-
-function drawEdgeGuides(ctx, ox, oy, mapW, mapH, feature) {
-  const clear = EDGE_CLEAR * (mapH / feature.length);
-  ctx.setLineDash([4, 4]);
-  ctx.strokeStyle = "rgba(17,17,17,0.4)";
-  ctx.beginPath();
-  ctx.moveTo(ox, oy + clear);
-  ctx.lineTo(ox + mapW, oy + clear);
-  ctx.moveTo(ox, oy + mapH - clear);
-  ctx.lineTo(ox + mapW, oy + mapH - clear);
-  ctx.stroke();
-  ctx.setLineDash([]);
-}
-
-function drawWoodGrain(ctx, ox, oy, mapW, mapH, sectionId) {
-  ctx.save();
-  ctx.beginPath();
-  ctx.rect(ox, oy, mapW, mapH);
-  ctx.clip();
-  for (let i = 0; i < 22; i += 1) {
-    const y = oy + ((i + 0.35) / 22) * mapH;
-    ctx.strokeStyle = i % 3 === 0 ? "rgba(120, 90, 50, 0.14)" : "rgba(90, 70, 40, 0.08)";
-    ctx.lineWidth = i % 4 === 0 ? 2 : 1;
-    ctx.beginPath();
-    ctx.moveTo(ox, y);
-    ctx.bezierCurveTo(ox + mapW * 0.35, y + 5, ox + mapW * 0.65, y - 6, ox + mapW, y + 2);
-    ctx.stroke();
-  }
-  ctx.fillStyle = "rgba(255,255,255,0.16)";
-  ctx.fillRect(ox, oy, mapW * 0.08, mapH);
-  ctx.restore();
-  void sectionId;
-}
-
-function drawAxisLabels(ctx, ox, oy, mapW, mapH, feature) {
-  ctx.fillStyle = "#241c15";
-  ctx.font = "12px Georgia, serif";
-  ctx.fillText("Around the cue →", ox, Math.max(14, oy - 10));
-  ctx.save();
-  ctx.translate(Math.max(14, ox - 12), oy + mapH / 2);
-  ctx.rotate(-Math.PI / 2);
-  ctx.fillText("Along the cue", 0, 0);
-  ctx.restore();
-  ctx.font = "11px Georgia, serif";
-  ctx.fillText(`${feature.length.toFixed(2)} in long`, ox, Math.min(oy + mapH + 18, ctx.canvas.clientHeight - 6));
-}
-
-function roundedStrip(ctx, x, y, w, h) {
-  const r = Math.min(h / 2, 3);
-  ctx.beginPath();
-  ctx.moveTo(x + r, y);
-  ctx.lineTo(x + w - r, y);
-  ctx.quadraticCurveTo(x + w, y, x + w, y + r);
-  ctx.lineTo(x + w, y + h - r);
-  ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
-  ctx.lineTo(x + r, y + h);
-  ctx.quadraticCurveTo(x, y + h, x, y + h - r);
-  ctx.lineTo(x, y + r);
-  ctx.quadraticCurveTo(x, y, x + r, y);
-  ctx.closePath();
-}
-
-function fillInlay(ctx, material) {
-  ctx.fillStyle = material && material.fill ? material.fill : "#221c19";
-  ctx.fill();
-}
-
-const woodCache = new Map();
-function woodSwatch(material) {
-  if (woodCache.has(material.id)) return woodCache.get(material.id);
-  const tile = document.createElement("canvas");
-  tile.width = 32;
-  tile.height = 32;
-  const g = tile.getContext("2d");
-  g.fillStyle = material.fill;
-  g.fillRect(0, 0, 32, 32);
-  for (let i = 0; i < 8; i += 1) {
-    g.strokeStyle = "rgba(0,0,0,0.12)";
-    g.beginPath();
-    g.moveTo(i * 4, 0);
-    g.lineTo(i * 4 + 8, 32);
-    g.stroke();
-  }
-  woodCache.set(material.id, tile);
-  return tile;
+  if (x1 - x0 < 0.015) return null;
+  const thinRadius = Math.max(0.05, radiusAt((x0 + x1) / 2));
+  return {
+    shape: "rect",
+    decorative: true,
+    count: pattern.count,
+    x0,
+    x1,
+    widthIn,
+    veneerAroundIn: 0,
+    baseHalf: (widthIn / 2) / thinRadius,
+    layerPads: [],
+    fill: hexToUnit(material.fill),
+    colorAt: null,
+    veneers: [],
+  };
 }
 
 function syncViewZoom() {
-  const fitted = viewZoom <= 1.001;
-  document.getElementById("view-zoom-out").disabled = fitted;
-  document.getElementById("view-zoom-fit").disabled = fitted;
-  document.getElementById("view-zoom-in").disabled = viewZoom >= VIEW_ZOOM_MAX - 0.001;
-  document.getElementById("view-section").classList.toggle("is-zoomed", !fitted);
-}
-
-function zoomViewAt(factor, cssX, cssY) {
-  const canvas = document.getElementById("view-section");
-  const next = Math.min(VIEW_ZOOM_MAX, Math.max(1, viewZoom * factor));
-  if (Math.abs(next - viewZoom) < 0.001) return;
-  const ratio = next / viewZoom;
-  viewZoom = next;
-  if (viewZoom <= 1.001) {
-    viewZoom = 1;
-    viewPanX = 0;
-    viewPanY = 0;
-  } else {
-    viewPanX = cssX - (cssX - (canvas.clientWidth / 2 + viewPanX)) * ratio - canvas.clientWidth / 2;
-    viewPanY = cssY - (cssY - (canvas.clientHeight / 2 + viewPanY)) * ratio - canvas.clientHeight / 2;
-  }
-  paintView();
+  document.getElementById("view-zoom-out").disabled = false;
+  document.getElementById("view-zoom-fit").disabled = false;
+  document.getElementById("view-zoom-in").disabled = false;
+  document.getElementById("view-section").classList.add("is-zoomed");
 }
 
 function bindViewZoom() {
-  const canvas = document.getElementById("view-section");
   document.getElementById("view-zoom-in").addEventListener("click", () => {
-    zoomViewAt(1.25, canvas.clientWidth / 2, canvas.clientHeight / 2);
+    if (SectionView) SectionView.nudgeZoom(-1);
   });
   document.getElementById("view-zoom-out").addEventListener("click", () => {
-    zoomViewAt(0.8, canvas.clientWidth / 2, canvas.clientHeight / 2);
+    if (SectionView) SectionView.nudgeZoom(1);
   });
   document.getElementById("view-zoom-fit").addEventListener("click", () => {
-    viewZoom = 1;
-    viewPanX = 0;
-    viewPanY = 0;
+    if (SectionView && SectionView.resetView) SectionView.resetView();
     paintView();
   });
-  canvas.addEventListener("wheel", (event) => {
-    event.preventDefault();
-    const rect = canvas.getBoundingClientRect();
-    zoomViewAt(event.deltaY < 0 ? 1.12 : 1 / 1.12, event.clientX - rect.left, event.clientY - rect.top);
-  }, { passive: false });
-  let pan = null;
-  canvas.addEventListener("pointerdown", (event) => {
-    if (viewZoom <= 1 || event.button !== 0) return;
-    pan = { x: event.clientX, y: event.clientY };
-    canvas.classList.add("is-panning");
-    canvas.setPointerCapture(event.pointerId);
-  });
-  canvas.addEventListener("pointermove", (event) => {
-    if (!pan) return;
-    viewPanX += event.clientX - pan.x;
-    viewPanY += event.clientY - pan.y;
-    pan = { x: event.clientX, y: event.clientY };
-    paintView();
-  });
-  const endPan = () => {
-    pan = null;
-    canvas.classList.remove("is-panning");
-  };
-  canvas.addEventListener("pointerup", endPan);
-  canvas.addEventListener("pointercancel", endPan);
-}
-
-function prep(canvas) {
-  const ratio = Math.max(1, Math.min(2, window.devicePixelRatio || 1));
-  const w = Math.max(1, canvas.clientWidth);
-  const h = Math.max(1, canvas.clientHeight);
-  canvas.width = Math.round(w * ratio);
-  canvas.height = Math.round(h * ratio);
-  const ctx = canvas.getContext("2d");
-  ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
-  ctx.lineJoin = "miter";
-  ctx.lineCap = "square";
-  return { ctx, w, h };
-}
-
-function clear(ctx, w, h) {
-  ctx.fillStyle = "#ebe4d6";
-  ctx.fillRect(0, 0, w, h);
 }
 
 function clampNum(value, min, max, fallback) {

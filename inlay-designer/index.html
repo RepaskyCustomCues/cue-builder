@@ -5,7 +5,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Inlay Designer · Repasky Custom Cues</title>
-  <link rel="stylesheet" href="styles.css?v=1">
+  <link rel="stylesheet" href="styles.css?v=2">
 </head>
 <body>
   <header class="page-header">
@@ -71,14 +71,14 @@
         <div class="views single-view">
           <figure class="iso">
             <figcaption>
-              <span id="view-caption">Butt sleeve · unrolled</span>
+              <span id="view-caption">Butt sleeve · 3D</span>
               <span class="iso-zoom" role="group" aria-label="View zoom">
-                <button type="button" id="view-zoom-out" aria-label="Zoom out" disabled>−</button>
+                <button type="button" id="view-zoom-out" aria-label="Zoom out">−</button>
                 <button type="button" id="view-zoom-in" aria-label="Zoom in">+</button>
-                <button type="button" id="view-zoom-fit" disabled>Fit</button>
+                <button type="button" id="view-zoom-fit">Fit</button>
               </span>
             </figcaption>
-            <canvas id="view-section" aria-label="Unrolled view of the selected cue section. Scroll to zoom. Drag to move when zoomed."></canvas>
+            <canvas id="view-section" aria-label="Three-dimensional view of the selected cue section. Drag to rotate. Scroll to zoom."></canvas>
           </figure>
         </div>
         <footer class="titleblock">
@@ -127,7 +127,8 @@
     </form>
   </dialog>
 
+  <script src="../cue3d.js?v=36"></script>
   <script src="materials.js?v=3"></script>
-  <script src="inlay-designer.js?v=3"></script>
+  <script src="inlay-designer.js?v=4"></script>
 </body>
 </html>

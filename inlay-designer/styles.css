@@ -425,11 +425,16 @@ figcaption {
 }
 
 #view-iso,
-#view-section { cursor: default; touch-action: none; }
+#view-section { cursor: grab; touch-action: none; }
 #view-iso.is-zoomed,
 #view-section.is-zoomed { cursor: grab; }
 #view-iso.is-panning,
-#view-section.is-panning { cursor: grabbing; }
+#view-section.is-panning,
+#view-section:active { cursor: grabbing; }
+
+#view-section {
+  background: linear-gradient(to bottom, #e3e3e3, #3a3a3a);
+}
 
 canvas {
   display: block;

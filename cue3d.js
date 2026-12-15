@@ -1,13 +1,27 @@
 /* Copyright 2026, Michael E. Repasky, Repasky Custom Cues. */
 /* Rotatable cue. Drag to turn it. Right-drag to pan. Scroll to zoom. */
 
-function createCueView() {
+function createCueView(target) {
   /* Same scale for length and thickness, so a 58 in cue is 2.2 units long. */
   const INCH = 2.2 / 58;
   const AROUND = 48;
   let span = 2.2;
 
-  const canvas = document.getElementById("cue");
+  const canvas = typeof target === "string"
+    ? document.getElementById(target)
+    : (target || document.getElementById("cue"));
+  const emptyView = {
+    update() {},
+    setAtlas() {},
+    setAtlasPixels() {},
+    setWoodImages() {},
+    pick() { return null; },
+    setView() {},
+    resetView() {},
+    watchView() {},
+    nudgeZoom() {},
+  };
+  if (!canvas) return emptyView;
   const gl = canvas.getContext("webgl", { alpha: true, antialias: true, preserveDrawingBuffer: true, premultipliedAlpha: true });
   const MIN_ZOOM = 0.055;
   let yaw = 0.55;
@@ -25,7 +39,7 @@ function createCueView() {
   if (!gl) {
     const note = document.getElementById("stage-caption");
     if (note) note.textContent = "This browser cannot show the 3D cue.";
-    return { update() {}, setAtlas() {}, setAtlasPixels() {}, setWoodImages() {}, pick() { return null; }, setView() {}, watchView() {}, nudgeZoom() {} };
+    return emptyView;
   }
 
   const program = programFrom(gl, VERT_SRC, FRAG_SRC);
@@ -159,6 +173,11 @@ function createCueView() {
       roll = Math.asin(1 / Math.sqrt(3));
     }
     viewListener(preset);
+  }
+
+  function resetView() {
+    zoom = 1;
+    setView("iso");
   }
 
   function clearPreset() {
@@ -893,7 +912,7 @@ function createCueView() {
     atlas = next;
   }
 
-  return { update, setAtlas, setAtlasPixels, setWoodImages, pick, setView, nudgeZoom, watchView(fn) { viewListener = fn; } };
+  return { update, setAtlas, setAtlasPixels, setWoodImages, pick, setView, resetView, nudgeZoom, watchView(fn) { viewListener = fn; } };
 }
 
 function programFrom(gl, vert, frag) {
@@ -1039,4 +1058,5 @@ void main() {
   gl_FragColor = vec4(albedo * (0.42 + key * 0.62 + fill * 0.14), 1.0);
 }`;
 
+window.createCueView = createCueView;
 window.CueView = createCueView();
