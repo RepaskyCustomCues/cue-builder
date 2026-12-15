@@ -926,8 +926,9 @@ function createCueView(target) {
       : ((Number(spec.x0) || 0) + (Number(spec.x1) || 0)) / 2;
     const lift = spec.decorative ? 0.03 : 0.006;
     const start = Math.PI / 2 + (Number(spec.angleOffset) || 0);
-    const rings = 7;
-    const slices = 24;
+    const chord = Math.max(0.0022, rad / (spec.decorative ? 18 : 10));
+    const rings = Math.min(spec.decorative ? 28 : 14, Math.max(spec.decorative ? 12 : 7, Math.ceil(rad / chord)));
+    const slices = Math.min(spec.decorative ? 128 : 64, Math.max(spec.decorative ? 64 : 24, Math.ceil((Math.PI * 2 * rad) / chord)));
     const color = spec.fill || [0.15, 0.12, 0.1];
     for (let point = 0; point < count; point += 1) {
       const centerAngle = start + point * (Math.PI * 2 / count);
@@ -967,8 +968,13 @@ function createCueView(target) {
   }
 
   function addWedge(data, build, mid, x0, x1, center, half0, half1, lift, color, colorAt, widthIn) {
-    const along = 28;
-    const across = 6;
+    const span = Math.abs(x1 - x0);
+    const midX = (x0 + x1) / 2;
+    const midR = Math.max(build.radiusAt(midX), 0.05);
+    const width = widthIn != null ? widthIn : Math.max(half0, half1) * 2 * midR;
+    const fine = lift >= 0.02;
+    const along = Math.min(fine ? 96 : 48, Math.max(fine ? 36 : 28, Math.ceil(span / (fine ? 0.008 : 0.02))));
+    const across = Math.min(fine ? 36 : 16, Math.max(fine ? 14 : 6, Math.ceil(width / (fine ? 0.0035 : 0.01))));
     const grid = [];
     for (let i = 0; i <= along; i += 1) {
       const row = [];

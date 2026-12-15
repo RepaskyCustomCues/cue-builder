@@ -1951,6 +1951,8 @@ function cueLayout(current) {
   };
 }
 
+let liveDecorativeSpecs = [];
+
 function cueBreaks(layout) {
   const breaks = [
     layout.x0, layout.cap, layout.buttRing0, layout.buttRing1, layout.sleevePoint,
@@ -1963,7 +1965,23 @@ function cueBreaks(layout) {
   ringEdges(breaks, layout.aJoint0, layout.aJoint1, layout.aJointCustom, layout.aJointBands.length);
   ringEdges(breaks, layout.ring0, layout.ring1, layout.jointCustom, layout.bands.length);
   ringEdges(breaks, layout.shaftRing0, layout.shaftRing1, layout.shaftCustom, layout.shaftBands.length);
+  decorativeInlayEdges(breaks, liveDecorativeSpecs);
   return breaks;
+}
+
+function decorativeInlayEdges(breaks, specs) {
+  for (const spec of specs || []) {
+    const x0 = Number(spec.x0);
+    const x1 = Number(spec.x1);
+    if (!(x1 > x0)) continue;
+    breaks.push(x0, x1);
+    const span = x1 - x0;
+    const step = spec.shape === "dot"
+      ? Math.max(0.006, (Number(spec.diameter) || span) / 8)
+      : Math.max(0.012, Math.min(0.04, span / 12));
+    const count = Math.max(1, Math.ceil(span / step));
+    for (let i = 1; i < count; i += 1) breaks.push(x0 + span * (i / count));
+  }
 }
 
 function ringEdges(breaks, x0, x1, layers, bandCount) {
@@ -2031,6 +2049,7 @@ function drawCue() {
   const tip = find(catalog.tips, state.tip);
   const layout = cueLayout(state);
   woodLayout = layout;
+  liveDecorativeSpecs = decorativeInlaySpecs(layout);
   const handle = find(catalog.woods, state.handleWood);
   const capWood = find(catalog.woods, state.capWood);
   const parts = { butt, wrap, color, handle, rings, joint, jointEnd: find(catalog.jointEnds, state.jointEnd), shaft, ferrule, tip, layout, cap: find(catalog.buttCaps, state.buttCap), capWood };
@@ -2050,7 +2069,7 @@ function drawCue() {
     points: [
       pointSpec(points, inlay, veneerIds, layout.aJoint1, layout.point1, layout.ring0 - 0.05, state.windowedPoints, state.bridgedVeneers),
       ...sleeveSpecs(state, inlay, veneerIds, layout),
-      ...decorativeInlaySpecs(layout),
+      ...liveDecorativeSpecs,
     ].filter(Boolean),
   });
 }
@@ -2126,6 +2145,10 @@ function veneerTip(x0, x1, xLimit, baseHalf, extra) {
 }
 
 function surfaceColor(x, angle, parts) {
+  return attachDecorativeDetail(surfaceColorBase(x, angle, parts), x);
+}
+
+function surfaceColorBase(x, angle, parts) {
   const { butt, wrap, color, handle, shaft, ferrule, tip, layout, cap, capWood } = parts;
   if (x < layout.cap) {
     if (cap.id === "black") return flat(hexToUnit("#161616"));
@@ -2141,6 +2164,8 @@ function surfaceColor(x, angle, parts) {
   const aJointBand = bandAt(x, layout.aJoint0, layout.aJoint1, layout.aJointBands);
   if (aJointBand) return flat(hexToUnit(aJointBand));
   if (wrap.id === "none" && x >= layout.wrap0 && x < layout.wrap1) {
+    const handleInlay = decorativeInlayLive(x, angle, layout);
+    if (handleInlay) return handleInlay;
     return paintWood(handle.photo, handle.fill, handle.grain, x, angle);
   }
   if (wrap.id !== "none" && x >= layout.wrap0 && x < layout.wrap1) {
@@ -2166,7 +2191,96 @@ function surfaceColor(x, angle, parts) {
   }
   if (x >= layout.ferrule0 && x < layout.tip0) return flat(hexToUnit(ferrule.fill));
   if (x >= layout.tip0) return flat(hexToUnit(tip.fill));
+  const bodyInlay = decorativeInlayLive(x, angle, layout);
+  if (bodyInlay) return bodyInlay;
   return paintWood(butt.photo, butt.fill, butt.grain, x, angle);
+}
+
+function decorativeBandDetail(x) {
+  let feature = Infinity;
+  for (const spec of liveDecorativeSpecs) {
+    const x0 = Number(spec.x0);
+    const x1 = Number(spec.x1);
+    if (!(x1 > x0) || x < x0 - 0.0005 || x > x1 + 0.0005) continue;
+    const size = spec.shape === "dot"
+      ? Math.max(0.02, Number(spec.diameter) || 0.078)
+      : Math.max(0.02, Number(spec.widthIn) || INLAY_STRIP_WIDTH);
+    feature = Math.min(feature, size);
+  }
+  if (!Number.isFinite(feature)) return 0;
+  return Math.min(720, Math.max(144, Math.ceil((Math.PI * 2) / (feature / 8))));
+}
+
+function attachDecorativeDetail(sample, x) {
+  if (!sample) return sample;
+  const detail = decorativeBandDetail(x);
+  if (detail) sample.detail = Math.max(Number(sample.detail) || 0, detail);
+  return sample;
+}
+
+function decorativeInlayLive(x, angle, layout) {
+  const specs = liveDecorativeSpecs;
+  if (!specs.length) return null;
+  const radius = radiusInches(x, layout, state.taper);
+  let hit = null;
+  let feature = Infinity;
+  for (let index = specs.length - 1; index >= 0; index -= 1) {
+    const spec = specs[index];
+    if (!decorativeInlayContains(spec, x, angle, radius)) continue;
+    const size = spec.shape === "dot"
+      ? Math.max(0.02, Number(spec.diameter) || 0.078)
+      : Math.max(0.02, Number(spec.widthIn) || INLAY_STRIP_WIDTH);
+    if (!hit || size <= feature) {
+      hit = spec;
+      feature = size;
+    }
+  }
+  if (!hit) return null;
+  const detail = Math.min(720, Math.max(144, Math.ceil((Math.PI * 2) / (feature / 8))));
+  const photo = hit.materialKind === "wood" && hit.wood
+    ? RING_WOOD_PHOTO[hit.wood.id]
+    : null;
+  if (photo) {
+    const painted = paintWood(photo, hit.fillHex || hit.wood.fill, "straight", x, angle);
+    painted.detail = detail;
+    painted.flat = true;
+    return painted;
+  }
+  return flatFacet(hit.fillHex || (hit.wood && hit.wood.fill) || "#221c19", detail);
+}
+
+function decorativeInlayContains(spec, x, angle, radius) {
+  const bodyR = Math.max(radius, 0.05);
+  const start = Math.PI / 2 + (Number(spec.angleOffset) || 0);
+  const count = Math.max(1, Number(spec.count) || 1);
+  if (spec.shape === "dot") {
+    const diameter = Number(spec.diameter) || Math.abs((spec.x1 || 0) - (spec.x0 || 0)) || 0.078;
+    const rad = Math.max(0.02, diameter / 2);
+    const cx = Number.isFinite(Number(spec.center))
+      ? Number(spec.center)
+      : ((Number(spec.x0) || 0) + (Number(spec.x1) || 0)) / 2;
+    const along = x - cx;
+    if (Math.abs(along) > rad) return false;
+    for (let point = 0; point < count; point += 1) {
+      const center = start + point * (Math.PI * 2 / count);
+      let delta = Math.abs(angle - center) % (Math.PI * 2);
+      if (delta > Math.PI) delta = Math.PI * 2 - delta;
+      const around = delta * bodyR;
+      if (along * along + around * around <= rad * rad) return true;
+    }
+    return false;
+  }
+  const x0 = Number(spec.x0) || 0;
+  const x1 = Number(spec.x1) || 0;
+  if (x < Math.min(x0, x1) || x > Math.max(x0, x1)) return false;
+  const half = ((Number(spec.widthIn) || INLAY_STRIP_WIDTH) / 2) / bodyR;
+  for (let point = 0; point < count; point += 1) {
+    const center = start + point * (Math.PI * 2 / count);
+    let delta = Math.abs(angle - center) % (Math.PI * 2);
+    if (delta > Math.PI) delta = Math.PI * 2 - delta;
+    if (delta <= half) return true;
+  }
+  return false;
 }
 
 /* Side photograph of the 29 in butt. Grain is drawn at the size on screen,
