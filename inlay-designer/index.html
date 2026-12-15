@@ -96,6 +96,7 @@
           </div>
           <div class="title-actions">
             <button type="button" id="undo-inlay" disabled>Undo</button>
+            <button type="button" id="move-pattern">Move to:</button>
             <button type="button" id="copy-pattern">Copy to:</button>
             <div class="cue-actions">
               <button type="button" id="add-to-cue">Add to cue</button>
@@ -116,10 +117,10 @@
 
   <dialog id="copy-dialog">
     <form method="dialog" id="copy-form">
-      <p class="placement-title">Copy to</p>
+      <p class="placement-title" id="transfer-title">Copy to</p>
       <div class="stack-positions" id="copy-positions"></div>
       <div class="title-actions">
-        <button type="submit" value="copy">Copy</button>
+        <button type="submit" value="confirm" id="transfer-confirm">Copy</button>
         <button type="submit" value="cancel" class="secondary">Cancel</button>
       </div>
     </form>
@@ -128,6 +129,6 @@
   <script src="../catalog.js?v=21"></script>
   <script src="../cue3d.js?v=41"></script>
   <script src="materials.js?v=3"></script>
-  <script src="inlay-designer.js?v=15"></script>
+  <script src="inlay-designer.js?v=16"></script>
 </body>
 </html>

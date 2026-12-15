@@ -717,10 +717,11 @@ function bindControls() {
     drawStack();
   });
   document.getElementById("undo-inlay").addEventListener("click", undoDesign);
-  document.getElementById("copy-pattern").addEventListener("click", openCopyDialog);
+  document.getElementById("move-pattern").addEventListener("click", () => openTransferDialog("move"));
+  document.getElementById("copy-pattern").addEventListener("click", () => openTransferDialog("copy"));
   document.getElementById("copy-form").addEventListener("submit", (event) => {
     const value = event.submitter ? event.submitter.value : "cancel";
-    if (value === "copy") applyCopyToFeature();
+    if (value === "confirm") applyTransferToFeature();
   });
   document.getElementById("add-to-cue").addEventListener("click", addToCue);
   document.addEventListener("keydown", (event) => {
@@ -1119,8 +1120,10 @@ function alongLabel(along) {
 }
 
 function syncAddButton() {
+  const canTransfer = activeStack().items.length > 0 && copyTargetSections().length > 0;
   document.getElementById("add-to-cue").disabled = !activeStack().items.length;
-  document.getElementById("copy-pattern").disabled = !activeStack().items.length || copyTargetSections().length === 0;
+  document.getElementById("move-pattern").disabled = !canTransfer;
+  document.getElementById("copy-pattern").disabled = !canTransfer;
 }
 
 function copyTargetSections() {
@@ -1135,7 +1138,10 @@ function copyTargetSections() {
   });
 }
 
-function openCopyDialog() {
+let transferMode = "copy";
+
+function openTransferDialog(mode) {
+  transferMode = mode === "move" ? "move" : "copy";
   const root = document.getElementById("copy-positions");
   root.replaceChildren();
   const targets = copyTargetSections();
@@ -1151,6 +1157,9 @@ function openCopyDialog() {
     label.append(input, document.createTextNode(` ${SECTION_LABELS[id]}`));
     root.append(label);
   });
+  const moving = transferMode === "move";
+  document.getElementById("transfer-title").textContent = moving ? "Move to" : "Copy to";
+  document.getElementById("transfer-confirm").textContent = moving ? "Move" : "Copy";
   document.getElementById("copy-dialog").showModal();
 }
 
@@ -1187,14 +1196,19 @@ function compressStackForFeature(source, sectionId) {
   return { stack, fits };
 }
 
-function applyCopyToFeature() {
+function applyTransferToFeature() {
   const selected = document.querySelector("#copy-positions input[name='copy-target']:checked");
   if (!selected) return;
   const targetId = selected.value;
-  const source = fitStack(activeStack(), design.section);
+  const sourceId = design.section;
+  const source = fitStack(activeStack(), sourceId);
   if (!source.items.length) return;
   const { stack, fits } = compressStackForFeature(source, targetId);
   design.stacks[targetId] = stack;
+  if (transferMode === "move") {
+    const starter = blankStack(design.nextId++);
+    design.stacks[sourceId] = fitStack(starter, sourceId);
+  }
   const changed = design.section !== targetId;
   design.section = targetId;
   if (changed && SectionView && SectionView.resetView) SectionView.resetView();
