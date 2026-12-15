@@ -185,6 +185,39 @@ button[aria-pressed="true"] {
   gap: 6px;
 }
 
+.stack-header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 2px 0 0;
+}
+
+.stack-header-btn {
+  flex: 1 1 auto;
+  justify-content: flex-start;
+  text-align: left;
+  font-weight: 600;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.stack-header.is-selected .stack-header-btn,
+.stack-header-btn[aria-pressed="true"] {
+  background: rgba(255, 255, 255, 0.2);
+  border-color: rgba(255, 255, 255, 0.55);
+}
+
+.stack-header.is-collapsed .stack-header-btn {
+  padding-top: 6px;
+  padding-bottom: 6px;
+}
+
+.stack-remove {
+  flex: 0 0 auto;
+  min-width: 0;
+  padding: 4px 8px;
+  font-size: 0.8rem;
+}
+
 .stack-gap {
   display: flex;
   justify-content: center;

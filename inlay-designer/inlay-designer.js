@@ -1,5 +1,5 @@
 /* Copyright 2026, Michael E. Repasky, Repasky Custom Cues. */
-const STORAGE_KEY = "cuebuilder.inlay-designer.v2";
+const STORAGE_KEY = "cuebuilder.inlay-designer.v3";
 const CUE_STATE_KEY = "cuebuilder.v1";
 const DOT_DIAMETERS = [0.05, 0.078, 0.125];
 const STRIP_WIDTH = 0.05;
@@ -9,18 +9,17 @@ const BAND = 0.11;
 const HANDLE_IN = 13;
 const VENEER_ALONG = 0.045;
 const VENEER_AROUND = 0.035;
+const MAX_STACKS = 8;
 const catalog = window.CUE_CATALOG || { points: [], woods: [], inlays: [], veneerColors: [], buttProfiles: [] };
-const SECTIONS = ["sleeve", "windows", "points", "forearm", "handle"];
+const SECTIONS = ["sleeve", "points", "forearm", "handle"];
 const SECTION_LABELS = {
   sleeve: "Butt sleeve",
-  windows: "Windows",
   points: "Points",
   forearm: "Forearm",
   handle: "Handle",
 };
 const SECTION_NOTES = {
   sleeve: "Inlays sit in the butt sleeve wood.",
-  windows: "Inlays sit inside the window openings at the wide end of the points.",
   points: "Inlays sit inside each point wedge.",
   forearm: "Inlays sit on the forearm wood between the points.",
   handle: "Inlays sit on the handle wood when there is no wrap.",
@@ -35,6 +34,7 @@ const SectionView = window.createCueView
 
 const countInput = document.getElementById("inlay-count");
 const angleInput = document.getElementById("inlay-angle");
+const startAngleInput = document.getElementById("start-angle");
 const diameterInput = document.getElementById("dot-diameter");
 const lengthInput = document.getElementById("strip-length");
 const alongInput = document.getElementById("along-place");
@@ -58,74 +58,138 @@ function blankPattern(id) {
   };
 }
 
-function blankStack(firstId) {
+function defaultStartAngle(sectionId) {
+  return Math.round(((placementRule(sectionId).angleOffset || 0) * 180) / Math.PI * 10) / 10;
+}
+
+function stackStartAngle(stack, sectionId) {
+  if (Number.isFinite(Number(stack && stack.startAngle))) {
+    return clampNum(stack.startAngle, 0, 360, 0);
+  }
+  return defaultStartAngle(sectionId);
+}
+
+function blankStack(firstId, sectionId) {
   const item = blankPattern(firstId || 1);
-  return { selectedId: item.id, along: 0.5, gaps: [], items: [item] };
+  return {
+    selectedId: item.id,
+    along: 0.5,
+    gaps: [],
+    items: [item],
+    startAngle: defaultStartAngle(sectionId || "sleeve"),
+  };
+}
+
+function blankFeature(firstId, sectionId) {
+  return { selected: 0, stacks: [blankStack(firstId, sectionId)] };
 }
 
 function loadDesign() {
   const starter = {
     section: "sleeve",
     nextId: 2,
-    stacks: Object.fromEntries(SECTIONS.map((id) => [id, blankStack(1)])),
+    stacks: Object.fromEntries(SECTIONS.map((id) => [id, blankFeature(1, id)])),
   };
   try {
-    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || localStorage.getItem("cuebuilder.inlay-designer.v1") || "null");
+    const saved = JSON.parse(
+      localStorage.getItem(STORAGE_KEY)
+      || localStorage.getItem("cuebuilder.inlay-designer.v2")
+      || localStorage.getItem("cuebuilder.inlay-designer.v1")
+      || "null"
+    );
     if (!saved || typeof saved !== "object") return starter;
     let nextId = Number(saved.nextId) || 1;
     const stacks = {};
     for (const id of SECTIONS) {
-      const migrated = migrateSectionStack(saved, id, nextId);
-      stacks[id] = migrated.stack;
+      const migrated = migrateSectionFeature(saved, id, nextId);
+      stacks[id] = migrated.feature;
       nextId = Math.max(nextId, migrated.nextId);
     }
-    return {
-      section: SECTIONS.includes(saved.section) ? saved.section : "sleeve",
-      nextId,
-      stacks,
-    };
+    const section = SECTIONS.includes(saved.section) ? saved.section : "sleeve";
+    return { section, nextId, stacks };
   } catch (error) {
     return starter;
   }
 }
 
-function migrateSectionStack(saved, sectionId, nextId) {
-  const fromStacks = saved.stacks && saved.stacks[sectionId];
-  if (fromStacks && Array.isArray(fromStacks.items) && fromStacks.items.length) {
-    const items = fromStacks.items
-      .map((raw) => {
-        const item = normalizePattern({ ...raw, id: raw.id || nextId++ }, sectionId);
-        nextId = Math.max(nextId, item.id + 1);
-        return item;
-      })
-      .sort((a, b) => a.along - b.along || a.id - b.id);
-    const selectedId = items.some((item) => item.id === fromStacks.selectedId)
-      ? fromStacks.selectedId
-      : items[0].id;
-    const gaps = normalizeGaps(fromStacks.gaps, items.length, items, sectionId);
-    const along = Number.isFinite(Number(fromStacks.along))
-      ? Number(fromStacks.along)
-      : stackCenterFromItems(items, sectionId);
-    return { stack: fitStack({ selectedId, along, gaps, items }, sectionId), nextId };
+function migrateOneStack(raw, sectionId, nextId) {
+  if (!raw || typeof raw !== "object") {
+    const stack = blankStack(nextId++, sectionId);
+    return { stack: fitStack(stack, sectionId), nextId };
+  }
+  const items = (Array.isArray(raw.items) ? raw.items : [])
+    .map((entry) => {
+      const item = normalizePattern({ ...entry, id: entry.id || nextId++ }, sectionId);
+      nextId = Math.max(nextId, item.id + 1);
+      return item;
+    })
+    .sort((a, b) => a.along - b.along || a.id - b.id);
+  if (!items.length) {
+    const stack = blankStack(nextId++, sectionId);
+    return { stack: fitStack(stack, sectionId), nextId };
+  }
+  const selectedId = items.some((item) => item.id === raw.selectedId) ? raw.selectedId : items[0].id;
+  const gaps = normalizeGaps(raw.gaps, items.length, items, sectionId);
+  const along = Number.isFinite(Number(raw.along)) ? Number(raw.along) : stackCenterFromItems(items, sectionId);
+  const startAngle = Number.isFinite(Number(raw.startAngle))
+    ? Number(raw.startAngle)
+    : defaultStartAngle(sectionId);
+  return {
+    stack: fitStack({ selectedId, along, gaps, items, startAngle }, sectionId),
+    nextId,
+  };
+}
+
+function migrateSectionFeature(saved, sectionId, nextId) {
+  const from = saved.stacks && saved.stacks[sectionId];
+  if (from && Array.isArray(from.stacks)) {
+    const stacks = [];
+    for (const raw of from.stacks) {
+      const migrated = migrateOneStack(raw, sectionId, nextId);
+      stacks.push(migrated.stack);
+      nextId = migrated.nextId;
+    }
+    if (!stacks.length) stacks.push(fitStack(blankStack(nextId++, sectionId), sectionId));
+    const selected = clampInt(from.selected, 0, stacks.length - 1);
+    return { feature: { selected, stacks }, nextId };
+  }
+  if (from && Array.isArray(from.items) && from.items.length) {
+    const migrated = migrateOneStack(from, sectionId, nextId);
+    return { feature: { selected: 0, stacks: [migrated.stack] }, nextId: migrated.nextId };
   }
   const legacy = saved.patterns && saved.patterns[sectionId];
   if (legacy && !Array.isArray(legacy) && typeof legacy === "object") {
-    const item = normalizePattern({ ...legacy, id: nextId++ }, sectionId);
-    return {
-      stack: fitStack({ selectedId: item.id, along: item.along, gaps: [], items: [item] }, sectionId),
-      nextId,
-    };
+    const migrated = migrateOneStack({ items: [legacy], along: legacy.along }, sectionId, nextId);
+    return { feature: { selected: 0, stacks: [migrated.stack] }, nextId: migrated.nextId };
   }
-  const item = blankPattern(nextId++);
-  return {
-    stack: fitStack({
-      selectedId: item.id,
-      along: 0.5,
-      gaps: [],
-      items: [normalizePattern(item, sectionId)],
-    }, sectionId),
-    nextId,
-  };
+  const migrated = migrateOneStack(null, sectionId, nextId);
+  return { feature: { selected: 0, stacks: [migrated.stack] }, nextId: migrated.nextId };
+}
+
+function ensureFeature(sectionId) {
+  let feature = design.stacks[sectionId];
+  if (!feature || !Array.isArray(feature.stacks)) {
+    if (feature && Array.isArray(feature.items)) {
+      feature = { selected: 0, stacks: [fitStack(feature, sectionId)] };
+    } else {
+      feature = blankFeature(design.nextId++, sectionId);
+      feature.stacks[0] = fitStack(feature.stacks[0], sectionId);
+    }
+    design.stacks[sectionId] = feature;
+  }
+  if (!feature.stacks.length) {
+    feature.stacks.push(fitStack(blankStack(design.nextId++, sectionId), sectionId));
+  }
+  feature.selected = clampInt(feature.selected, 0, feature.stacks.length - 1);
+  return feature;
+}
+
+function activeFeature() {
+  return ensureFeature(design.section);
+}
+
+function featureStacks(sectionId) {
+  return ensureFeature(sectionId).stacks;
 }
 
 function stackCenterFromItems(items, sectionId) {
@@ -225,12 +289,17 @@ function nearest(value, choices, fallback) {
 }
 
 function activeStack() {
-  return design.stacks[design.section];
+  const feature = activeFeature();
+  return feature.stacks[feature.selected];
 }
 
 function activePattern() {
   const stack = activeStack();
   return stack.items.find((item) => item.id === stack.selectedId) || stack.items[0] || null;
+}
+
+function featureItemCount(sectionId) {
+  return featureStacks(sectionId).reduce((sum, stack) => sum + (stack.items || []).length, 0);
 }
 
 function axialHalf(item) {
@@ -307,16 +376,20 @@ function fitStack(stack, sectionId) {
   const selectedId = items.some((item) => item.id === stack.selectedId)
     ? stack.selectedId
     : (items[0] ? items[0].id : null);
+  const startAngle = stackStartAngle(stack, sectionId);
+  const angleOffset = (startAngle * Math.PI) / 180;
+  for (const item of items) item.angleOffset = angleOffset;
   return {
     selectedId,
     along: Math.round((center / span) * 10000) / 10000,
     gaps,
     items,
+    startAngle,
   };
 }
 
 function draftForAdd(sectionId, source) {
-  const stack = design.stacks[sectionId];
+  const stack = activeStack();
   const span = Math.max(featureBounds(sectionId).length, 0.05);
   const room = span - EDGE_CLEAR * 2 - stackLengthInches(stack.items, stack.gaps || []);
   const base = source
@@ -413,12 +486,6 @@ function cueHasForearmPoints(cue) {
 }
 
 function featureCountFor(sectionId, cue) {
-  if (sectionId === "windows") {
-    if (sleeveHasPointFeatures(cue) && cue.windowedPoints) {
-      return pointCountFor(cue.sleevePoints);
-    }
-    return pointCountFor(cue.points);
-  }
   if (sectionId === "sleeve" && sleeveHasPointFeatures(cue)) {
     return pointCountFor(cue.sleevePoints);
   }
@@ -430,10 +497,6 @@ function featureCountFor(sectionId, cue) {
 
 function placementRule(sectionId) {
   const cue = cueContext();
-  if (sectionId === "windows" && cueHasWindows(cue)) {
-    const count = Math.max(1, featureCountFor("windows", cue));
-    return { count, angleOffset: 0, lockCount: true, mode: "in" };
-  }
   if (sectionId === "points" && cueHasForearmPoints(cue)) {
     const count = Math.max(1, featureCountFor("points", cue));
     return { count, angleOffset: 0, lockCount: true, mode: "in" };
@@ -460,10 +523,6 @@ function sectionNoteFor(sectionId) {
       return "Showing the current butt sleeve with its points. Inlays sit centered between the points.";
     }
     return "Showing the current butt sleeve wood. Add dots or strips on this sleeve.";
-  }
-  if (sectionId === "windows") {
-    if (cueHasWindows(cue)) return "Place inlays centered in each window. Count matches the number of windows.";
-    return "This cue has no windows. Turn on windowed points in Cue Forge to use this section.";
   }
   if (sectionId === "points") {
     if (!cueHasForearmPoints(cue)) return "This cue has a plain forearm. Choose forearm points in Cue Forge to place inlays in the points.";
@@ -563,31 +622,6 @@ function featureBounds(sectionId) {
       wood: cue.handleWood,
     };
   }
-  if (sectionId === "windows") {
-    const onSleeve = cue.sleevePoints !== "none" && cue.sleevePoints !== "rectangles" && cue.windowedPoints;
-    if (onSleeve) {
-      const depth = Math.min(0.55, (layout.sleeve1 - layout.sleevePoint) * 0.35);
-      return {
-        x0: layout.sleeve1 - depth,
-        x1: layout.sleeve1,
-        length: depth,
-        kind: "windows",
-        wood: cue.pointWood,
-        bodyWood: cue.butt,
-        host: "sleeve",
-      };
-    }
-    const depth = cue.windowedPoints ? 0.55 : 0.45;
-    return {
-      x0: layout.aJoint1,
-      x1: layout.aJoint1 + depth,
-      length: depth,
-      kind: "windows",
-      wood: cue.pointWood,
-      bodyWood: cue.butt,
-      host: "forearm",
-    };
-  }
   if (sectionId === "points") {
     return {
       x0: layout.aJoint1,
@@ -621,7 +655,6 @@ function bindControls() {
       const section = button.dataset.section;
       const cue = cueContext();
       if (section === "handle" && wrapBlocksHandle()) return;
-      if (section === "windows" && !cueHasWindows(cue)) return;
       if (section === "points" && !cueHasForearmPoints(cue)) return;
       const changed = design.section !== section;
       design.section = section;
@@ -671,9 +704,25 @@ function bindControls() {
     stack.along = clampNum(alongInput.value, 0, 100, 50) / 100;
     publish();
   });
+  startAngleInput.addEventListener("change", () => {
+    const stack = activeStack();
+    stack.startAngle = clampNum(startAngleInput.value, 0, 360, 0);
+    publish();
+  });
+  document.getElementById("add-stack").addEventListener("click", addStack);
   document.getElementById("add-inlay").addEventListener("click", addInlay);
   document.getElementById("duplicate-inlay").addEventListener("click", duplicateInlay);
   stackList.addEventListener("click", (event) => {
+    const header = event.target.closest("[data-stack-index]");
+    if (header && !event.target.closest("[data-remove-stack]")) {
+      selectStack(Number(header.dataset.stackIndex));
+      return;
+    }
+    const removeStackBtn = event.target.closest("[data-remove-stack]");
+    if (removeStackBtn) {
+      removeStackAt(Number(removeStackBtn.dataset.removeStack));
+      return;
+    }
     const row = event.target.closest(".layer");
     if (!row) return;
     const id = Number(row.dataset.id);
@@ -793,7 +842,36 @@ function materialTile(material) {
 }
 
 function fitPattern(sectionId) {
-  design.stacks[sectionId] = fitStack(design.stacks[sectionId], sectionId);
+  const feature = ensureFeature(sectionId);
+  feature.stacks = feature.stacks.map((stack) => fitStack(stack, sectionId));
+  design.stacks[sectionId] = feature;
+}
+
+function selectStack(index) {
+  const feature = activeFeature();
+  if (!Number.isInteger(index) || index < 0 || index >= feature.stacks.length) return;
+  if (feature.selected === index) return;
+  feature.selected = index;
+  publish();
+}
+
+function addStack() {
+  const feature = activeFeature();
+  if (feature.stacks.length >= MAX_STACKS) return;
+  const stack = fitStack(blankStack(design.nextId++, design.section), design.section);
+  feature.stacks.push(stack);
+  feature.selected = feature.stacks.length - 1;
+  publish();
+}
+
+function removeStackAt(index) {
+  const feature = activeFeature();
+  if (feature.stacks.length <= 1) return;
+  if (!Number.isInteger(index) || index < 0 || index >= feature.stacks.length) return;
+  feature.stacks.splice(index, 1);
+  if (feature.selected >= feature.stacks.length) feature.selected = feature.stacks.length - 1;
+  else if (feature.selected > index) feature.selected -= 1;
+  publish();
 }
 
 function addInlay() {
@@ -843,8 +921,8 @@ function removeInlay(id) {
 }
 
 function clearStack() {
-  const sectionId = design.section;
-  design.stacks[sectionId] = fitStack(blankStack(design.nextId++), sectionId);
+  const feature = activeFeature();
+  feature.stacks[feature.selected] = fitStack(blankStack(design.nextId++, design.section), design.section);
   publish();
 }
 
@@ -863,7 +941,14 @@ function bindStackDrag() {
   };
   stackList.addEventListener("dragstart", (event) => {
     const row = event.target.closest("li[data-id]");
-    if (!row || row.classList.contains("stack-gap") || event.target.closest("[data-remove]") || event.target.closest("[data-move]")) {
+    if (
+      !row
+      || row.classList.contains("stack-gap")
+      || row.classList.contains("stack-header")
+      || event.target.closest("[data-remove]")
+      || event.target.closest("[data-move]")
+      || event.target.closest("[data-stack-index]")
+    ) {
       event.preventDefault();
       return;
     }
@@ -948,61 +1033,89 @@ function gapRow(index, value) {
   return row;
 }
 
+function stackHeaderRow(index, selected, canRemove) {
+  const row = document.createElement("li");
+  row.className = `stack-header${selected ? " is-selected" : " is-collapsed"}`;
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "stack-header-btn";
+  button.dataset.stackIndex = String(index);
+  button.setAttribute("aria-pressed", String(selected));
+  button.textContent = `Stack ${index + 1}`;
+  row.append(button);
+  if (canRemove) {
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "stack-remove";
+    remove.dataset.removeStack = String(index);
+    remove.textContent = "Remove";
+    remove.setAttribute("aria-label", `Remove stack ${index + 1}`);
+    row.append(remove);
+  }
+  return row;
+}
+
 function drawStack() {
-  const stack = activeStack();
+  const feature = activeFeature();
   const sectionId = design.section;
   const narrow = window.matchMedia("(max-width: 860px)").matches;
-  const gaps = normalizeGaps(stack.gaps, stack.items.length, stack.items, sectionId);
   const rows = [];
-  stack.items.forEach((item, index) => {
-    const material = materialById(item.material) || materialById("ebony");
-    const row = document.createElement("li");
-    row.draggable = !narrow && stack.items.length > 1;
-    row.dataset.id = String(item.id);
-    const button = document.createElement("div");
-    button.className = `layer${item.id === stack.selectedId ? " is-selected" : ""}`;
-    button.dataset.id = String(item.id);
-    button.tabIndex = 0;
-    button.setAttribute("role", "button");
-    const swatch = document.createElement("i");
-    swatch.style.background = material.fill;
-    const text = document.createElement("span");
-    const title = document.createElement("b");
-    title.textContent = `${index + 1}. ${material.name}`;
-    const detail = document.createElement("small");
-    detail.textContent = item.shape === "round"
-      ? `${item.diameter.toFixed(3)} in dots · ${item.count} around`
-      : `${item.length.toFixed(2)} × ${STRIP_WIDTH.toFixed(2)} in strips · ${item.count} around`;
-    text.append(title, detail);
-    button.append(swatch, text);
-    if (narrow && stack.items.length > 1) {
-      const moves = document.createElement("span");
-      moves.className = "layer-move";
-      const up = document.createElement("button");
-      up.type = "button";
-      up.dataset.move = "up";
-      up.textContent = "Up";
-      up.disabled = index === 0;
-      up.setAttribute("aria-label", "Move this inlay toward the butt end");
-      const down = document.createElement("button");
-      down.type = "button";
-      down.dataset.move = "down";
-      down.textContent = "Down";
-      down.disabled = index === stack.items.length - 1;
-      down.setAttribute("aria-label", "Move this inlay toward the joint end");
-      moves.append(up, down);
-      button.append(moves);
-    }
-    if (stack.items.length > 1) {
-      const remove = document.createElement("button");
-      remove.type = "button";
-      remove.dataset.remove = String(item.id);
-      remove.textContent = "Remove";
-      button.append(remove);
-    }
-    row.append(button);
-    rows.push(row);
-    if (index < gaps.length) rows.push(gapRow(index, gaps[index]));
+  const multi = feature.stacks.length > 1;
+  feature.stacks.forEach((stack, stackIndex) => {
+    const selected = stackIndex === feature.selected;
+    if (multi) rows.push(stackHeaderRow(stackIndex, selected, true));
+    if (multi && !selected) return;
+    const gaps = normalizeGaps(stack.gaps, stack.items.length, stack.items, sectionId);
+    stack.items.forEach((item, index) => {
+      const material = materialById(item.material) || materialById("ebony");
+      const row = document.createElement("li");
+      row.draggable = !narrow && stack.items.length > 1;
+      row.dataset.id = String(item.id);
+      const button = document.createElement("div");
+      button.className = `layer${item.id === stack.selectedId ? " is-selected" : ""}`;
+      button.dataset.id = String(item.id);
+      button.tabIndex = 0;
+      button.setAttribute("role", "button");
+      const swatch = document.createElement("i");
+      swatch.style.background = material.fill;
+      const text = document.createElement("span");
+      const title = document.createElement("b");
+      title.textContent = `${index + 1}. ${material.name}`;
+      const detail = document.createElement("small");
+      detail.textContent = item.shape === "round"
+        ? `${item.diameter.toFixed(3)} in dots · ${item.count} around`
+        : `${item.length.toFixed(2)} × ${STRIP_WIDTH.toFixed(2)} in strips · ${item.count} around`;
+      text.append(title, detail);
+      button.append(swatch, text);
+      if (narrow && stack.items.length > 1) {
+        const moves = document.createElement("span");
+        moves.className = "layer-move";
+        const up = document.createElement("button");
+        up.type = "button";
+        up.dataset.move = "up";
+        up.textContent = "Up";
+        up.disabled = index === 0;
+        up.setAttribute("aria-label", "Move this inlay toward the butt end");
+        const down = document.createElement("button");
+        down.type = "button";
+        down.dataset.move = "down";
+        down.textContent = "Down";
+        down.disabled = index === stack.items.length - 1;
+        down.setAttribute("aria-label", "Move this inlay toward the joint end");
+        moves.append(up, down);
+        button.append(moves);
+      }
+      if (stack.items.length > 1) {
+        const remove = document.createElement("button");
+        remove.type = "button";
+        remove.dataset.remove = String(item.id);
+        remove.textContent = "Remove";
+        button.append(remove);
+      }
+      row.append(button);
+      rows.push(row);
+      if (index < gaps.length) rows.push(gapRow(index, gaps[index]));
+    });
   });
   const activeGap = document.activeElement && document.activeElement.dataset
     ? document.activeElement.dataset.gapIndex
@@ -1023,6 +1136,7 @@ function drawStack() {
     }
   }
   const room = canAddInlay(sectionId);
+  document.getElementById("add-stack").disabled = feature.stacks.length >= MAX_STACKS;
   document.getElementById("add-inlay").disabled = !room;
   document.getElementById("duplicate-inlay").disabled = !room || !activePattern();
 }
@@ -1046,7 +1160,7 @@ function snapshot() {
 function publish() {
   const cue = cueContext();
   if (design.section === "handle" && wrapBlocksHandle()) design.section = "sleeve";
-  if (design.section === "windows" && !cueHasWindows(cue)) design.section = "sleeve";
+  if (!SECTIONS.includes(design.section)) design.section = "sleeve";
   if (design.section === "points" && !cueHasForearmPoints(cue)) design.section = "forearm";
   fitPattern(design.section);
   const current = snapshot();
@@ -1061,15 +1175,12 @@ function publish() {
   const pattern = activePattern();
   const rule = placementRule(design.section);
   const blocked = wrapBlocksHandle();
-  const noWindows = !cueHasWindows(cue);
   const noPoints = !cueHasForearmPoints(cue);
   document.getElementById("handle-block").hidden = !blocked;
   for (const button of document.querySelectorAll("[data-section]")) {
     const section = button.dataset.section;
     button.setAttribute("aria-pressed", String(section === design.section));
-    const disable = (section === "handle" && blocked)
-      || (section === "windows" && noWindows)
-      || (section === "points" && noPoints);
+    const disable = (section === "handle" && blocked) || (section === "points" && noPoints);
     button.disabled = disable;
   }
   document.getElementById("section-note").textContent = sectionNoteFor(design.section);
@@ -1077,7 +1188,7 @@ function publish() {
   drawStack();
 
   const hasPattern = Boolean(pattern);
-  for (const id of ["shape-round", "shape-strip", "dot-diameter", "strip-length", "along-place"]) {
+  for (const id of ["shape-round", "shape-strip", "dot-diameter", "strip-length", "along-place", "start-angle"]) {
     const node = document.getElementById(id);
     if (node) node.disabled = !hasPattern;
   }
@@ -1104,6 +1215,9 @@ function publish() {
   const stack = activeStack();
   if (document.activeElement !== alongInput) alongInput.value = String(Math.round((stack.along || 0.5) * 100));
   alongOut.textContent = alongLabel(stack.along || 0.5);
+  if (document.activeElement !== startAngleInput) {
+    startAngleInput.value = Number(stackStartAngle(stack, design.section)).toFixed(1);
+  }
 
   for (const button of document.querySelectorAll("#materials .material-tile")) {
     button.setAttribute("aria-pressed", String(button.dataset.material === pattern.material));
@@ -1111,9 +1225,11 @@ function publish() {
 
   const material = materialById(pattern.material);
   const stackCount = activeStack().items.length;
+  const stackTotal = activeFeature().stacks.length;
+  const stackLabel = stackTotal > 1 ? ` · stack ${activeFeature().selected + 1} of ${stackTotal}` : "";
   document.getElementById("pattern-note").textContent = pattern.shape === "round"
-    ? `Selected: round ${pattern.diameter.toFixed(3)} in · ${pattern.count} around · ${material.name}${stackCount > 1 ? ` · ${stackCount} in stack` : ""}`
-    : `Selected: strip ${pattern.length.toFixed(2)} × ${STRIP_WIDTH.toFixed(2)} in · ${pattern.count} around · ${material.name}${stackCount > 1 ? ` · ${stackCount} in stack` : ""}`;
+    ? `Selected: round ${pattern.diameter.toFixed(3)} in · ${pattern.count} around · ${material.name}${stackCount > 1 ? ` · ${stackCount} in stack` : ""}${stackLabel}`
+    : `Selected: strip ${pattern.length.toFixed(2)} × ${STRIP_WIDTH.toFixed(2)} in · ${pattern.count} around · ${material.name}${stackCount > 1 ? ` · ${stackCount} in stack` : ""}${stackLabel}`;
 
   localStorage.setItem(STORAGE_KEY, current);
   syncAddButton();
@@ -1129,7 +1245,7 @@ function alongLabel(along) {
 
 function syncAddButton() {
   const canTransfer = activeStack().items.length > 0 && copyTargetSections().length > 0;
-  document.getElementById("add-to-cue").disabled = !activeStack().items.length;
+  document.getElementById("add-to-cue").disabled = featureItemCount(design.section) === 0;
   document.getElementById("move-pattern").disabled = !canTransfer;
   document.getElementById("copy-pattern").disabled = !canTransfer;
 }
@@ -1140,7 +1256,6 @@ function copyTargetSections() {
   return SECTIONS.filter((id) => {
     if (id === design.section) return false;
     if (id === "handle" && blocked) return false;
-    if (id === "windows" && !cueHasWindows(cue)) return false;
     if (id === "points" && !cueHasForearmPoints(cue)) return false;
     return true;
   });
@@ -1200,6 +1315,7 @@ function compressStackForFeature(source, sectionId) {
     along: source.along,
     gaps,
     items,
+    startAngle: stackStartAngle(source, sectionId),
   }, sectionId);
   return { stack, fits };
 }
@@ -1209,13 +1325,26 @@ function applyTransferToFeature() {
   if (!selected) return;
   const targetId = selected.value;
   const sourceId = design.section;
-  const source = fitStack(activeStack(), sourceId);
+  const sourceFeature = ensureFeature(sourceId);
+  const sourceIndex = sourceFeature.selected;
+  const source = fitStack(sourceFeature.stacks[sourceIndex], sourceId);
   if (!source.items.length) return;
   const { stack, fits } = compressStackForFeature(source, targetId);
-  design.stacks[targetId] = stack;
+  const targetFeature = ensureFeature(targetId);
+  if (targetFeature.stacks.length >= MAX_STACKS) {
+    window.alert("That feature already has the maximum number of stacks.");
+    return;
+  }
+  targetFeature.stacks.push(stack);
+  targetFeature.selected = targetFeature.stacks.length - 1;
   if (transferMode === "move") {
-    const starter = blankStack(design.nextId++);
-    design.stacks[sourceId] = fitStack(starter, sourceId);
+    if (sourceFeature.stacks.length <= 1) {
+      sourceFeature.stacks[0] = fitStack(blankStack(design.nextId++, sourceId), sourceId);
+      sourceFeature.selected = 0;
+    } else {
+      sourceFeature.stacks.splice(sourceIndex, 1);
+      sourceFeature.selected = Math.min(sourceIndex, sourceFeature.stacks.length - 1);
+    }
   }
   const changed = design.section !== targetId;
   design.section = targetId;
@@ -1237,7 +1366,7 @@ function exportPattern(pattern, sectionId) {
     length: fitted.length,
     width: STRIP_WIDTH,
     along: fitted.along,
-    angleOffset: fitted.angleOffset || 0,
+    angleOffset: Number.isFinite(Number(pattern.angleOffset)) ? Number(pattern.angleOffset) : (fitted.angleOffset || 0),
     placement: fitted.placement || "free",
     material: material.id,
     name: material.name,
@@ -1247,10 +1376,13 @@ function exportPattern(pattern, sectionId) {
 }
 
 function exportStack(sectionId) {
-  const stack = fitStack(design.stacks[sectionId], sectionId);
-  return {
-    items: stack.items.map((item) => exportPattern(item, sectionId)),
-  };
+  const feature = ensureFeature(sectionId);
+  const items = [];
+  for (const stack of feature.stacks) {
+    const fitted = fitStack(stack, sectionId);
+    for (const item of fitted.items) items.push(exportPattern(item, sectionId));
+  }
+  return { items };
 }
 
 function addToCue() {
@@ -1380,36 +1512,6 @@ function componentPointSpecs(sectionId, cue, layout, radiusAt) {
       );
       if (spec) specs.push(spec);
     }
-  } else if (sectionId === "windows") {
-    const onSleeve = sleeveHasPointFeatures(cue) && cue.windowedPoints;
-    if (onSleeve) {
-      const sleeveStyle = pointStyle(cue.sleevePoints);
-      const spec = makePointSpec(
-        sleeveStyle,
-        inlayFill,
-        veneerIds,
-        layout.sleeve1,
-        layout.sleevePoint,
-        layout.sleeve0 + 0.03,
-        true,
-        cue.bridgedVeneers,
-        radiusAt(layout.sleeve1)
-      );
-      if (spec) specs.push(spec);
-    } else if (forearmStyle && forearmStyle.count) {
-      const spec = makePointSpec(
-        forearmStyle,
-        inlayFill,
-        veneerIds,
-        layout.aJoint1,
-        layout.point1,
-        layout.ring0 - 0.05,
-        cue.windowedPoints,
-        cue.bridgedVeneers,
-        radiusAt(layout.aJoint1)
-      );
-      if (spec) specs.push(spec);
-    }
   } else if (sectionId === "forearm" || sectionId === "points") {
     if (forearmStyle && forearmStyle.count) {
       const spec = makePointSpec(
@@ -1432,11 +1534,6 @@ function componentPointSpecs(sectionId, cue, layout, radiusAt) {
 function viewSpan(sectionId, cue, layout) {
   if (sectionId === "sleeve") return { x0: layout.sleeve0, x1: layout.sleeve1 };
   if (sectionId === "handle") return { x0: layout.wrap0, x1: layout.wrap1 };
-  if (sectionId === "windows") {
-    const feature = featureBounds("windows");
-    if (feature.host === "sleeve") return { x0: layout.sleeve0, x1: layout.sleeve1 };
-    return { x0: layout.aJoint1, x1: layout.ring0 };
-  }
   if (sectionId === "points") return { x0: layout.aJoint1, x1: Math.max(layout.point1, layout.aJoint1 + 1) };
   return { x0: layout.aJoint1, x1: layout.ring0 };
 }
@@ -1451,9 +1548,11 @@ function paintView() {
   const bodyFill = hexToUnit(woodColor(design.section === "handle" ? cue.handleWood : cue.butt));
   const radiusAt = (x) => radiusAtLayout(x, layout);
   const points = componentPointSpecs(design.section, cue, layout, radiusAt);
-  for (const pattern of activeStack().items) {
-    const inlaySpec = sectionInlaySpec(design.section, pattern, layout, radiusAt);
-    if (inlaySpec) points.push(inlaySpec);
+  for (const stack of featureStacks(design.section)) {
+    for (const pattern of stack.items) {
+      const inlaySpec = sectionInlaySpec(design.section, pattern, layout, radiusAt);
+      if (inlaySpec) points.push(inlaySpec);
+    }
   }
   const breaks = [x0];
   const steps = Math.max(6, Math.ceil((x1 - x0) / 0.18));
