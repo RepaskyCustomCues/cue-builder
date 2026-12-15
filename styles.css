@@ -30,7 +30,6 @@ body {
   line-height: 1.45;
 }
 
-.page-header,
 .shop-note {
   width: calc(100% - 24px);
   margin-left: auto;
@@ -38,24 +37,35 @@ body {
 }
 
 .page-header {
+  flex: 0 0 auto;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  border-top: 2px solid #000;
+  background: linear-gradient(to bottom, #c0c5cd 0%, #8e97a6 42%, #253551 100%);
+}
+
+.page-header-inner {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
   gap: 12px;
-  padding: 10px 0 8px;
+  width: calc(100% - 24px);
+  margin: 0 auto;
+  padding: 10px 0 12px;
 }
 
 .brand {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 14px;
   min-width: 0;
   justify-self: start;
 }
 
 .logo {
-  width: 48px;
-  height: 48px;
+  width: 72px;
+  height: 72px;
   flex: 0 0 auto;
   border-radius: 50%;
   background: #fff;
@@ -63,9 +73,11 @@ body {
 
 .brand-name {
   margin: 0;
-  color: rgba(255, 255, 255, 0.78);
-  font-size: 0.92rem;
-  font-weight: 500;
+  color: #111;
+  font-family: var(--serif);
+  font-size: clamp(1.55rem, 2.6vw, 2.35rem);
+  font-weight: 700;
+  line-height: 1.05;
   letter-spacing: 0.01em;
   white-space: nowrap;
   overflow: hidden;
@@ -75,6 +87,7 @@ body {
 .app-title {
   margin: 0;
   justify-self: center;
+  color: #fff;
   font-family: var(--serif);
   font-size: 1.85rem;
   font-weight: 600;
@@ -82,6 +95,7 @@ body {
   letter-spacing: 0.02em;
   text-align: center;
   white-space: nowrap;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
 }
 
 .header-spacer {
@@ -1020,13 +1034,15 @@ select[data-choice]:disabled { opacity: 0.45; }
 
 @media (max-width: 860px) {
   body { display: block; height: auto; overflow: visible; padding-bottom: 72px; }
-  .page-header {
+  .page-header-inner {
     grid-template-columns: minmax(0, 1fr) auto;
     align-items: center;
+    padding: 8px 0 10px;
   }
-  .logo { width: 40px; height: 40px; }
-  .brand-name { font-size: 0.82rem; }
-  .app-title { font-size: 1.45rem; }
+  .logo { width: 52px; height: 52px; }
+  .brand { gap: 10px; }
+  .brand-name { font-size: 1.2rem; }
+  .app-title { font-size: 1.35rem; }
   .header-spacer { display: none; }
   h1 { font-size: 1.25rem; }
   .layout {
