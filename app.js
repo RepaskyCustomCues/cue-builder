@@ -1539,8 +1539,8 @@ function buildCueDocument() {
     version: CUE_FILE_VERSION,
     savedAt: new Date().toISOString(),
     state: { ...state },
-    rings: appliedRings,
-    inlays: appliedInlays,
+    rings: JSON.parse(JSON.stringify(appliedRings)),
+    inlays: JSON.parse(JSON.stringify(appliedInlays)),
   };
 }
 
