@@ -38,18 +38,57 @@ body {
 }
 
 .page-header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+  padding: 10px 0 8px;
+}
+
+.brand {
   display: flex;
   align-items: center;
-  gap: 14px;
-  padding-top: 12px;
+  gap: 10px;
+  min-width: 0;
+  justify-self: start;
 }
 
 .logo {
-  width: 76px;
-  height: 76px;
+  width: 48px;
+  height: 48px;
   flex: 0 0 auto;
   border-radius: 50%;
   background: #fff;
+}
+
+.brand-name {
+  margin: 0;
+  color: rgba(255, 255, 255, 0.78);
+  font-size: 0.92rem;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.app-title {
+  margin: 0;
+  justify-self: center;
+  font-family: var(--serif);
+  font-size: 1.85rem;
+  font-weight: 600;
+  line-height: 1.1;
+  letter-spacing: 0.02em;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.header-spacer {
+  justify-self: end;
+  width: min(100%, 220px);
+  height: 1px;
+  visibility: hidden;
 }
 
 h1 {
@@ -981,8 +1020,14 @@ select[data-choice]:disabled { opacity: 0.45; }
 
 @media (max-width: 860px) {
   body { display: block; height: auto; overflow: visible; padding-bottom: 72px; }
-  .page-header { align-items: flex-start; }
-  .logo { width: 56px; height: 56px; }
+  .page-header {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+  }
+  .logo { width: 40px; height: 40px; }
+  .brand-name { font-size: 0.82rem; }
+  .app-title { font-size: 1.45rem; }
+  .header-spacer { display: none; }
   h1 { font-size: 1.25rem; }
   .layout {
     display: flex;
