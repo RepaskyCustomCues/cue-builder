@@ -759,6 +759,7 @@ function bindControls() {
     drawStack();
   });
   document.getElementById("clear-stack").addEventListener("click", clearStack);
+  document.getElementById("clear-inlays").addEventListener("click", clearAllInlays);
   document.getElementById("undo-inlay").addEventListener("click", undoDesign);
   document.getElementById("move-pattern").addEventListener("click", () => openTransferDialog("move"));
   document.getElementById("copy-pattern").addEventListener("click", () => openTransferDialog("copy"));
@@ -950,6 +951,20 @@ function clearStack() {
   const feature = activeFeature();
   const current = feature.stacks[feature.selected];
   feature.stacks[feature.selected] = emptyStack(design.section, current);
+  publish();
+}
+
+function hasAnyInlays() {
+  return SECTIONS.some((id) => featureItemCount(id) > 0);
+}
+
+function clearAllInlays() {
+  for (const id of SECTIONS) {
+    design.stacks[id] = {
+      selected: 0,
+      stacks: [emptyStack(id, null)],
+    };
+  }
   publish();
 }
 
@@ -1237,6 +1252,7 @@ function publish() {
   lastSnapshot = current;
   document.getElementById("undo-inlay").disabled = history.length === 0;
   document.getElementById("clear-stack").disabled = activeStack().items.length === 0;
+  document.getElementById("clear-inlays").disabled = !hasAnyInlays();
 
   const pattern = activePattern();
   const rule = placementRule(design.section);

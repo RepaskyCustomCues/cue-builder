@@ -35,6 +35,18 @@ body {
   padding-top: 12px;
 }
 
+.page-header > div {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.header-action {
+  flex: 0 0 auto;
+  margin-left: auto;
+  align-self: center;
+  white-space: nowrap;
+}
+
 .logo {
   width: 64px;
   height: 64px;
