@@ -1066,7 +1066,7 @@ function sizeField(item, index, sectionId) {
   input.type = "number";
   input.dataset.sizeId = String(item.id);
   if (item.shape === "strip") {
-    caption.textContent = "Length";
+    caption.textContent = "Length (inches)";
     input.dataset.sizeKind = "length";
     input.min = String(STRIP_WIDTH);
     input.max = String(maxStripLength(sectionId).toFixed(2));
@@ -1074,7 +1074,7 @@ function sizeField(item, index, sectionId) {
     input.value = Number(item.length).toFixed(2);
     input.setAttribute("aria-label", `Strip length in inches for inlay ${index + 1}`);
   } else {
-    caption.textContent = "Diameter";
+    caption.textContent = "Diameter (inches)";
     input.dataset.sizeKind = "diameter";
     input.min = String(DOT_DIAMETERS[0]);
     input.max = String(DOT_DIAMETERS[DOT_DIAMETERS.length - 1]);
@@ -1082,10 +1082,7 @@ function sizeField(item, index, sectionId) {
     input.value = Number(item.diameter).toFixed(3);
     input.setAttribute("aria-label", `Dot diameter in inches for inlay ${index + 1}`);
   }
-  const unit = document.createElement("span");
-  unit.className = "layer-size-unit";
-  unit.textContent = "in";
-  label.append(caption, input, unit);
+  label.append(caption, input);
   return label;
 }
 
