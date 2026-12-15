@@ -3355,9 +3355,19 @@ function absorbInlayDesign() {
   if (incoming && Array.isArray(incoming.positions) && incoming.patterns) {
     incoming.positions.forEach((position) => {
       if (!INLAY_CHOICES.includes(position)) return;
-      if (position === "handle" && (wrapId === "leather" || wrapId === "linen")) return;
-      const stack = parseInlayStack(incoming.patterns[position] || incoming.patterns);
-      if (stack) appliedInlays[position] = stack;
+      if (position === "handle" && (wrapId === "leather" || wrapId === "linen")) {
+        appliedInlays.handle = null;
+        return;
+      }
+      const raw = Object.prototype.hasOwnProperty.call(incoming.patterns, position)
+        ? incoming.patterns[position]
+        : incoming.patterns;
+      if (raw == null) {
+        appliedInlays[position] = null;
+        return;
+      }
+      const stack = parseInlayStack(raw);
+      appliedInlays[position] = stack && inlayStackItems(stack).length ? stack : null;
     });
   }
   if (wrapId === "leather" || wrapId === "linen") appliedInlays.handle = null;

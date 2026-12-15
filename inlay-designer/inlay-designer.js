@@ -1324,7 +1324,7 @@ function alongLabel(along) {
 
 function syncAddButton() {
   const canTransfer = activeStack().items.length > 0 && copyTargetSections().length > 0;
-  document.getElementById("add-to-cue").disabled = featureItemCount(design.section) === 0;
+  document.getElementById("add-to-cue").disabled = false;
   document.getElementById("move-pattern").disabled = !canTransfer;
   document.getElementById("copy-pattern").disabled = !canTransfer;
 }
@@ -1464,11 +1464,17 @@ function exportStack(sectionId) {
 }
 
 function addToCue() {
-  const id = design.section;
-  if (id === "handle" && wrapBlocksHandle()) return;
-  const exported = exportStack(id);
-  if (!exported.items.length) return;
-  const payload = { positions: [id], patterns: { [id]: exported } };
+  const positions = [];
+  const patterns = {};
+  for (const id of SECTIONS) {
+    positions.push(id);
+    if (id === "handle" && wrapBlocksHandle()) {
+      patterns[id] = { items: [] };
+      continue;
+    }
+    patterns[id] = exportStack(id);
+  }
+  const payload = { positions, patterns };
   window.location.href = `../index.html#inlaydesign=${encodeURIComponent(JSON.stringify(payload))}`;
 }
 
