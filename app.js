@@ -11,6 +11,8 @@ const STATE_KEYS = [
 const STORAGE_KEY = "cuebuilder.v1";
 const RING_DESIGN_KEY = "cuebuilder.applied-ring";
 const INLAY_DESIGN_KEY = "cuebuilder.applied-inlay";
+const CUE_FILE_FORMAT = "repasky-cue";
+const CUE_FILE_VERSION = 1;
 const RING_POSITIONS = [
   { id: "buttRing", label: "Butt ring" },
   { id: "sleeveRing", label: "Sleeve ring" },
@@ -199,6 +201,11 @@ function init() {
   });
   document.getElementById("copy-spec").addEventListener("click", copySpec);
   document.getElementById("submit-design").addEventListener("click", submitDesign);
+  document.getElementById("save-cue").addEventListener("click", saveCueFile);
+  document.getElementById("open-cue").addEventListener("click", () => {
+    document.getElementById("open-cue-file").click();
+  });
+  document.getElementById("open-cue-file").addEventListener("change", onOpenCueFile);
   document.getElementById("contact-form").addEventListener("submit", sendContactedDesign);
   document.getElementById("contact-cancel").addEventListener("click", () => {
     document.getElementById("contact-dialog").close();
@@ -1518,6 +1525,112 @@ function designFileName() {
   return `${name} build sheet.pdf`;
 }
 
+function cueBaseName() {
+  return (state.name || "Cue").replace(/[^\w .()-]+/g, "").trim() || "Cue";
+}
+
+function cueFileName() {
+  return `${cueBaseName()}.cue.json`;
+}
+
+function buildCueDocument() {
+  return {
+    format: CUE_FILE_FORMAT,
+    version: CUE_FILE_VERSION,
+    savedAt: new Date().toISOString(),
+    state: { ...state },
+    rings: appliedRings,
+    inlays: appliedInlays,
+  };
+}
+
+function cueDocumentBlob() {
+  const json = `${JSON.stringify(buildCueDocument(), null, 2)}\n`;
+  return new Blob([json], { type: "application/json" });
+}
+
+function cueDocumentFile() {
+  return new File([cueDocumentBlob()], cueFileName(), { type: "application/json" });
+}
+
+function saveCueFile() {
+  const button = document.getElementById("save-cue");
+  const previous = button.textContent;
+  const url = URL.createObjectURL(cueDocumentBlob());
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = cueFileName();
+  document.body.append(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  button.textContent = "Saved";
+  window.setTimeout(() => {
+    button.textContent = previous;
+  }, 1400);
+}
+
+function parseCueDocument(raw) {
+  const data = typeof raw === "string" ? JSON.parse(raw) : raw;
+  if (!data || data.format !== CUE_FILE_FORMAT) {
+    throw new Error("Not a Repasky cue file.");
+  }
+  if (Number(data.version) > CUE_FILE_VERSION) {
+    throw new Error("This cue file needs a newer Cue Forge.");
+  }
+  return data;
+}
+
+function applyCueDocument(data) {
+  const parsed = parseCueDocument(data);
+  state = normalize(Object.assign(blankState(), parsed.state || {}));
+  const rings = { buttRing: null, sleeveRing: null, aJointRing: null, rings: null, shaftRing: null };
+  const ringSource = parsed.rings && typeof parsed.rings === "object" ? parsed.rings : {};
+  RING_CHOICES.forEach((position) => {
+    rings[position] = parseRingDesign(ringSource[position]);
+  });
+  appliedRings = rings;
+  const inlays = { sleeve: null, windows: null, points: null, forearm: null, handle: null };
+  const inlaySource = parsed.inlays && typeof parsed.inlays === "object" ? parsed.inlays : {};
+  INLAY_CHOICES.forEach((position) => {
+    inlays[position] = parseInlayStack(inlaySource[position]);
+  });
+  appliedInlays = inlays;
+  if (state.wrap === "leather" || state.wrap === "linen") appliedInlays.handle = null;
+  saveAppliedRings();
+  saveAppliedInlays();
+  commit();
+}
+
+function onOpenCueFile(event) {
+  const input = event.currentTarget;
+  const file = input.files && input.files[0];
+  input.value = "";
+  if (!file) return;
+  const button = document.getElementById("open-cue");
+  const previous = button.textContent;
+  const reader = new FileReader();
+  reader.onload = () => {
+    try {
+      applyCueDocument(String(reader.result || ""));
+      button.textContent = "Opened";
+    } catch (error) {
+      button.textContent = "Could not open";
+      window.alert(error && error.message ? error.message : "Could not open that cue file.");
+    }
+    window.setTimeout(() => {
+      button.textContent = previous;
+    }, 1600);
+  };
+  reader.onerror = () => {
+    button.textContent = "Could not open";
+    window.setTimeout(() => {
+      button.textContent = previous;
+    }, 1600);
+  };
+  reader.readAsText(file);
+}
+
 function waitFrame() {
   return new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
 }
@@ -1642,6 +1755,7 @@ function sendDesign() {
   button.textContent = "Preparing…";
   note.hidden = true;
   const subject = `Cue design: ${state.name || "Untitled cue"}`;
+  const cueFile = cueDocumentFile();
   buildPrintPdf().then((pdf) => {
     button.textContent = "Sending…";
     const form = new FormData();
@@ -1653,8 +1767,12 @@ function sendDesign() {
       form.append("phone", contact.phone);
       form.append("email", contact.email);
     }
-    form.append("message", buildSheetText());
+    form.append(
+      "message",
+      `${buildSheetText()}\n\nCue file attached: ${cueFile.name}\nOpen that file later in Cue Forge with Open Cue.`
+    );
     form.append("attachment", new File([pdf], designFileName(), { type: "application/pdf" }));
+    form.append("attachment", cueFile);
     return fetch("https://formsubmit.co/builds@repaskycustomcues.com", {
       method: "POST",
       body: form,
