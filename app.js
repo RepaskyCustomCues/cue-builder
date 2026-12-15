@@ -10,6 +10,7 @@ const STATE_KEYS = [
 
 const STORAGE_KEY = "cuebuilder.v1";
 const RING_DESIGN_KEY = "cuebuilder.applied-ring";
+const INLAY_DESIGN_KEY = "cuebuilder.applied-inlay";
 const RING_POSITIONS = [
   { id: "buttRing", label: "Butt ring" },
   { id: "sleeveRing", label: "Sleeve ring" },
@@ -17,9 +18,20 @@ const RING_POSITIONS = [
   { id: "rings", label: "Joint ring" },
   { id: "shaftRing", label: "Shaft ring" },
 ];
+const INLAY_POSITIONS = [
+  { id: "sleeve", label: "Butt sleeve inlays" },
+  { id: "windows", label: "Window inlays" },
+  { id: "points", label: "Point inlays" },
+  { id: "forearm", label: "Forearm inlays" },
+  { id: "handle", label: "Handle inlays" },
+];
 let appliedRings = { buttRing: null, sleeveRing: null, aJointRing: null, rings: null, shaftRing: null };
+let appliedInlays = { sleeve: null, windows: null, points: null, forearm: null, handle: null };
 const choiceItems = new Map();
 const RING_CHOICES = RING_POSITIONS.map((item) => item.id);
+const INLAY_CHOICES = INLAY_POSITIONS.map((item) => item.id);
+const INLAY_STRIP_WIDTH = 0.05;
+const INLAY_EDGE_CLEAR = 0.05;
 
 /* Joint diameter is 0.842 in. Length, butt, and tip use the same inch scale. */
 const JOINT_DIAMETER_IN = 0.842;
@@ -342,6 +354,7 @@ function onPreset(event) {
   const preset = catalog.presets.find((item) => item.id === button.dataset.preset);
   if (!preset) return;
   clearAppliedRing();
+  clearAppliedInlays();
   applyState(preset.state);
 }
 
@@ -573,6 +586,7 @@ function onGoto(event) {
 
 function resetBuild() {
   clearAppliedRing();
+  clearAppliedInlays();
   const preset = catalog.presets.find((item) => item.id === "four-point");
   applyState(preset.state);
 }
@@ -588,6 +602,12 @@ function applyState(next) {
 
 function commit() {
   state = normalize(state);
+  if (state.wrap === "leather" || state.wrap === "linen") {
+    if (appliedInlays.handle) {
+      appliedInlays.handle = null;
+      saveAppliedInlays();
+    }
+  }
   if (state.shaft === "none") shaftShown = false;
   if (wrapRenderedFor !== state.wrap) {
     renderWrapColors();
@@ -628,6 +648,7 @@ function blankState() {
 
 function loadState() {
   absorbRingDesign();
+  absorbInlayDesign();
   const fromHash = readHash();
   if (fromHash) return normalize(fromHash);
   try {
@@ -985,6 +1006,15 @@ function lineItems(current, standardRings) {
       label: `${handle.name} handle`,
       amount: handle.id === butt.id ? 0 : handle.price,
     });
+  }
+  for (const item of INLAY_POSITIONS) {
+    const pattern = appliedInlays[item.id];
+    if (!pattern) continue;
+    if (item.id === "handle" && wrap.id !== "none") continue;
+    const detail = pattern.shape === "round"
+      ? `${pattern.count} round ${Number(pattern.diameter).toFixed(3)} in ${pattern.name.toLowerCase()}`
+      : `${pattern.count} strip ${Number(pattern.length).toFixed(2)} × ${INLAY_STRIP_WIDTH.toFixed(2)} in ${pattern.name.toLowerCase()}`;
+    items.push({ label: `${item.label}, ${detail}`, amount: 25 });
   }
   items.push(
     { label: `${joint.name} joint`, amount: joint.price },
@@ -1445,6 +1475,7 @@ function renderSpec(items) {
   document.getElementById("summary-live").textContent =
     `${state.name}. Estimate ${money(sum)}.`;
   syncRingDesignSheet();
+  syncInlayDesignSheet();
 }
 
 function contactDetails() {
@@ -1898,6 +1929,7 @@ function drawCue() {
     points: [
       pointSpec(points, inlay, veneerIds, layout.aJoint1, layout.point1, layout.ring0 - 0.05, state.windowedPoints, state.bridgedVeneers),
       ...sleeveSpecs(state, inlay, veneerIds, layout),
+      ...decorativeInlaySpecs(layout),
     ].filter(Boolean),
   });
 }
@@ -2059,8 +2091,11 @@ function buildRenderScene() {
   const pointSpecs = [
     pointSpec(points, inlay, veneerIds, layout.aJoint1, layout.point1, layout.ring0 - 0.05, state.windowedPoints, state.bridgedVeneers),
     ...sleeveSpecs(state, inlay, veneerIds, layout),
+    ...decorativeInlaySpecs(layout),
   ].filter(Boolean);
-  pointSpecs.forEach((spec) => { spec.wood = inlay; });
+  pointSpecs.forEach((spec) => {
+    if (!spec.wood) spec.wood = spec.decorative ? { fill: spec.fillHex || "#221c19", photo: null } : inlay;
+  });
   return { parts, pointSpecs, length: Math.max(layout.collar1, layout.shaftRing1), maxDiameter: layout.endDiameter };
 }
 
@@ -3260,6 +3295,169 @@ function clearRingPosition(position) {
 function clearAppliedRing() {
   RING_CHOICES.forEach((position) => { appliedRings[position] = null; });
   try { localStorage.removeItem(RING_DESIGN_KEY); } catch (error) { /* the model still clears */ }
+}
+
+function absorbInlayDesign() {
+  let incoming = null;
+  try {
+    const params = new URLSearchParams(location.hash.replace(/^#/, ""));
+    if (params.has("inlaydesign")) {
+      incoming = JSON.parse(params.get("inlaydesign"));
+      params.delete("inlaydesign");
+      const rest = params.toString();
+      history.replaceState(null, "", `${location.pathname}${location.search}${rest ? `#${rest}` : ""}`);
+    }
+  } catch (error) {
+    incoming = null;
+  }
+  appliedInlays = loadAppliedInlays();
+  let wrapId = "linen";
+  try {
+    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "null");
+    if (saved && saved.wrap) wrapId = saved.wrap;
+  } catch (error) { /* keep default */ }
+  if (incoming && Array.isArray(incoming.positions) && incoming.patterns) {
+    incoming.positions.forEach((position) => {
+      if (!INLAY_CHOICES.includes(position)) return;
+      if (position === "handle" && (wrapId === "leather" || wrapId === "linen")) return;
+      const pattern = parseInlayPattern(incoming.patterns[position] || incoming.patterns);
+      if (pattern) appliedInlays[position] = pattern;
+    });
+  }
+  if (wrapId === "leather" || wrapId === "linen") appliedInlays.handle = null;
+  saveAppliedInlays();
+  return appliedInlays;
+}
+
+function loadAppliedInlays() {
+  const map = { sleeve: null, windows: null, points: null, forearm: null, handle: null };
+  try {
+    const raw = localStorage.getItem(INLAY_DESIGN_KEY);
+    if (!raw) return map;
+    const stored = JSON.parse(raw);
+    INLAY_CHOICES.forEach((position) => {
+      map[position] = parseInlayPattern(stored[position]);
+    });
+  } catch (error) {
+    return map;
+  }
+  return map;
+}
+
+function saveAppliedInlays() {
+  try { localStorage.setItem(INLAY_DESIGN_KEY, JSON.stringify(appliedInlays)); } catch (error) { /* shown for this visit */ }
+}
+
+function parseInlayPattern(raw) {
+  if (!raw) return null;
+  const pattern = typeof raw === "string" ? JSON.parse(raw) : raw;
+  if (!pattern || !pattern.fill) return null;
+  const shape = pattern.shape === "strip" ? "strip" : "round";
+  const count = Math.max(1, Math.min(36, Math.round(Number(pattern.count) || 8)));
+  const diameter = [0.05, 0.078, 0.125].reduce((best, size) => (
+    Math.abs(size - (Number(pattern.diameter) || 0.078)) < Math.abs(best - (Number(pattern.diameter) || 0.078)) ? size : best
+  ));
+  const length = Math.max(INLAY_STRIP_WIDTH, Number(pattern.length) || 0.5);
+  const along = Math.min(1, Math.max(0, Number(pattern.along) || 0.5));
+  return {
+    shape,
+    count,
+    diameter,
+    length,
+    width: INLAY_STRIP_WIDTH,
+    along,
+    material: pattern.material || "ebony",
+    name: pattern.name || "Inlay",
+    kind: pattern.kind || "wood",
+    fill: pattern.fill,
+  };
+}
+
+function clearAppliedInlays() {
+  INLAY_CHOICES.forEach((position) => { appliedInlays[position] = null; });
+  try { localStorage.removeItem(INLAY_DESIGN_KEY); } catch (error) { /* the model still clears */ }
+}
+
+function inlayFeatureSpan(sectionId, layout) {
+  if (sectionId === "sleeve") return { x0: layout.sleeve0, x1: layout.sleeve1 };
+  if (sectionId === "handle") return { x0: layout.wrap0, x1: layout.wrap1 };
+  if (sectionId === "forearm") return { x0: layout.aJoint1, x1: layout.ring0 };
+  if (sectionId === "windows") {
+    const depth = state.windowedPoints ? 0.55 : 0.45;
+    return { x0: layout.aJoint1, x1: Math.min(layout.aJoint1 + depth, layout.point1) };
+  }
+  return { x0: layout.aJoint1, x1: layout.point1 };
+}
+
+function decorativeInlaySpecs(layout) {
+  const specs = [];
+  for (const item of INLAY_POSITIONS) {
+    const pattern = appliedInlays[item.id];
+    if (!pattern) continue;
+    if (item.id === "handle" && state.wrap !== "none") continue;
+    if (item.id === "windows" && !state.windowedPoints) continue;
+    if (item.id === "points" && state.points === "none") continue;
+    const span = inlayFeatureSpan(item.id, layout);
+    const featureLen = Math.max(0.05, span.x1 - span.x0);
+    const center = span.x0 + pattern.along * featureLen;
+    let x0;
+    let x1;
+    let widthIn;
+    if (pattern.shape === "strip") {
+      const maxLen = Math.max(INLAY_STRIP_WIDTH, featureLen - INLAY_EDGE_CLEAR * 2);
+      const length = Math.min(pattern.length, maxLen);
+      x0 = Math.max(span.x0 + INLAY_EDGE_CLEAR, center - length / 2);
+      x1 = Math.min(span.x1 - INLAY_EDGE_CLEAR, center + length / 2);
+      widthIn = INLAY_STRIP_WIDTH;
+    } else {
+      const radius = Math.max(0.05, (pattern.diameter || 0.078) / 2);
+      x0 = Math.max(span.x0 + INLAY_EDGE_CLEAR, center - radius);
+      x1 = Math.min(span.x1 - INLAY_EDGE_CLEAR, center + radius);
+      widthIn = pattern.diameter || 0.078;
+    }
+    if (x1 - x0 < 0.02) continue;
+    const thinRadius = radiusInches((x0 + x1) / 2, layout, state.taper);
+    specs.push({
+      shape: "rect",
+      decorative: true,
+      count: pattern.count,
+      x0,
+      x1,
+      widthIn,
+      veneerAroundIn: 0,
+      baseHalf: (widthIn / 2) / Math.max(thinRadius, 0.05),
+      layerPads: [],
+      fill: hexToUnit(pattern.fill),
+      fillHex: pattern.fill,
+      colorAt: null,
+      veneers: [],
+      wood: { id: pattern.material, fill: pattern.fill, photo: null, grain: "straight" },
+    });
+  }
+  return specs;
+}
+
+function syncInlayDesignSheet() {
+  const any = INLAY_POSITIONS.some((item) => appliedInlays[item.id]);
+  const sheet = document.getElementById("inlay-design-sheet");
+  if (sheet) sheet.hidden = !any;
+  const root = document.getElementById("inlay-design-print");
+  if (!root) return;
+  root.hidden = !any;
+  root.replaceChildren(...INLAY_POSITIONS.filter((item) => appliedInlays[item.id]).map((item) => {
+    const pattern = appliedInlays[item.id];
+    const block = document.createElement("section");
+    block.className = "ring-design-block";
+    const title = document.createElement("h3");
+    title.textContent = item.label;
+    const detail = document.createElement("p");
+    detail.className = "note";
+    detail.textContent = pattern.shape === "round"
+      ? `${pattern.count} round ${Number(pattern.diameter).toFixed(3)} in · ${pattern.name}`
+      : `${pattern.count} strip ${Number(pattern.length).toFixed(2)} × ${INLAY_STRIP_WIDTH.toFixed(2)} in · ${pattern.name}`;
+    block.append(title, detail);
+    return block;
+  }));
 }
 
 function ringDesignSpan(design) {
