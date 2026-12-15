@@ -146,6 +146,12 @@ button[aria-pressed="true"] {
 
 .add-row button { flex: 1 1 140px; }
 
+.stack-top-actions {
+  margin: 0 0 8px;
+}
+
+.stack-top-actions button { flex: 1 1 120px; }
+
 #groove-controls[hidden], #groove-only[hidden], #dot-only[hidden],
 #dot-pattern-editor[hidden], #dot-diameter-row[hidden] { display: none; }
 

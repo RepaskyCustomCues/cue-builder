@@ -716,6 +716,7 @@ function bindControls() {
     paintStackNote();
     drawStack();
   });
+  document.getElementById("clear-stack").addEventListener("click", clearStack);
   document.getElementById("undo-inlay").addEventListener("click", undoDesign);
   document.getElementById("move-pattern").addEventListener("click", () => openTransferDialog("move"));
   document.getElementById("copy-pattern").addEventListener("click", () => openTransferDialog("copy"));
@@ -838,6 +839,12 @@ function removeInlay(id) {
   if (!stack.items.some((item) => item.id === stack.selectedId)) {
     stack.selectedId = stack.items[0].id;
   }
+  publish();
+}
+
+function clearStack() {
+  const sectionId = design.section;
+  design.stacks[sectionId] = fitStack(blankStack(design.nextId++), sectionId);
   publish();
 }
 
@@ -1049,6 +1056,7 @@ function publish() {
   }
   lastSnapshot = current;
   document.getElementById("undo-inlay").disabled = history.length === 0;
+  document.getElementById("clear-stack").disabled = activeStack().items.length === 0;
 
   const pattern = activePattern();
   const rule = placementRule(design.section);
