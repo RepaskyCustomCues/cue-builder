@@ -941,7 +941,7 @@ function gapRow(index, value) {
   row.draggable = false;
   const label = document.createElement("label");
   const caption = document.createElement("span");
-  caption.textContent = "Spacing";
+  caption.textContent = "Spacing (inches)";
   const input = document.createElement("input");
   input.type = "number";
   input.min = String(GAP_CLEAR);
@@ -949,10 +949,8 @@ function gapRow(index, value) {
   input.step = "0.01";
   input.value = Number(value).toFixed(3);
   input.dataset.gapIndex = String(index);
-  input.setAttribute("aria-label", `Spacing between inlay ${index + 1} and ${index + 2}`);
-  const unit = document.createElement("span");
-  unit.textContent = "in";
-  label.append(caption, input, unit);
+  input.setAttribute("aria-label", `Spacing in inches between inlay ${index + 1} and ${index + 2}`);
+  label.append(caption, input);
   row.append(label);
   return row;
 }
