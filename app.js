@@ -1530,7 +1530,7 @@ function cueBaseName() {
 }
 
 function cueFileName() {
-  return `${cueBaseName()}.cue.json`;
+  return `${cueBaseName()}.RCF`;
 }
 
 function buildCueDocument() {
