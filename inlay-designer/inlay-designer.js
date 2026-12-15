@@ -265,19 +265,14 @@ function outsideEdgeGap(a, b) {
   return a.x1 < b.x1 ? a.x0 - b.x1 : b.x0 - a.x1;
 }
 
-function shrinkItemToHalf(item, half) {
-  const size = Math.max(0.05, half * 2);
-  if (item.shape === "strip") item.length = Math.round(size * 100) / 100;
-  else item.diameter = nearest(size, DOT_DIAMETERS, 0.05);
-}
-
 function fitStack(stack, sectionId) {
   const items = (stack.items || []).map((item) => normalizePattern(item, sectionId));
   let gaps = normalizeGaps(stack.gaps, items.length, items, sectionId);
   const span = Math.max(featureBounds(sectionId).length, 0.05);
   const maxStack = Math.max(0.05, span - EDGE_CLEAR * 2);
 
-  // If the stack is too long, shrink gaps toward the minimum, then item sizes.
+  // If the stack is too long, compress gaps toward the minimum outside-edge clearance.
+  // Inlay sizes stay put — when min gaps still overflow, the stack must be edited.
   let total = stackLengthInches(items, gaps);
   while (total > maxStack + 1e-6) {
     let shrunk = false;
@@ -285,15 +280,6 @@ function fitStack(stack, sectionId) {
       if (gaps[i] > GAP_CLEAR + 1e-6) {
         gaps[i] = Math.max(GAP_CLEAR, gaps[i] - 0.01);
         shrunk = true;
-      }
-    }
-    if (!shrunk) {
-      for (const item of items) {
-        const half = axialHalf(item);
-        if (half > 0.025 + 1e-6) {
-          shrinkItemToHalf(item, Math.max(0.025, half - 0.005));
-          shrunk = true;
-        }
       }
     }
     if (!shrunk) break;
@@ -1174,19 +1160,21 @@ function featureMaxStackLength(sectionId) {
 
 function compressStackForFeature(source, sectionId) {
   const items = source.items.map((item) => normalizePattern({ ...item, id: design.nextId++ }, sectionId));
-  const gaps = items.length > 1 ? items.slice(0, -1).map(() => GAP_CLEAR) : [];
+  let gaps = items.length > 1
+    ? normalizeGaps(source.gaps, items.length, items, sectionId)
+    : [];
   const maxStack = featureMaxStackLength(sectionId);
   let total = stackLengthInches(items, gaps);
   while (total > maxStack + 1e-6) {
     let shrunk = false;
-    for (const item of items) {
-      const half = axialHalf(item);
-      if (half > 0.025 + 1e-6) {
-        shrinkItemToHalf(item, Math.max(0.025, half - 0.005));
+    for (let i = 0; i < gaps.length; i += 1) {
+      if (gaps[i] > GAP_CLEAR + 1e-6) {
+        gaps[i] = Math.max(GAP_CLEAR, gaps[i] - 0.01);
         shrunk = true;
       }
     }
     if (!shrunk) break;
+    gaps = gaps.map((gap) => Math.round(Math.max(GAP_CLEAR, gap) * 1000) / 1000);
     total = stackLengthInches(items, gaps);
   }
   const fits = total <= maxStack + 1e-6;
