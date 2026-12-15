@@ -94,19 +94,9 @@
             <strong>Repasky Custom Cues</strong>
             <span id="pattern-note">Round inlays · 8 around</span>
           </div>
-          <div class="placement">
-            <p class="placement-title">Add this stack to</p>
-            <div class="stack-positions" id="stack-positions">
-              <label class="sheet-option"><input type="checkbox" value="sleeve" checked> Butt sleeve</label>
-              <label class="sheet-option"><input type="checkbox" value="windows"> Windows</label>
-              <label class="sheet-option"><input type="checkbox" value="points"> Points</label>
-              <label class="sheet-option"><input type="checkbox" value="forearm"> Forearm</label>
-              <label class="sheet-option"><input type="checkbox" value="handle"> Handle</label>
-            </div>
-          </div>
           <div class="title-actions">
             <button type="button" id="undo-inlay" disabled>Undo</button>
-            <button type="button" id="copy-pattern">Copy stack</button>
+            <button type="button" id="copy-pattern">Copy to:</button>
             <div class="cue-actions">
               <button type="button" id="add-to-cue">Add to cue</button>
               <a id="esc-cue" href="../index.html">ESC</a>
@@ -126,7 +116,7 @@
 
   <dialog id="copy-dialog">
     <form method="dialog" id="copy-form">
-      <p class="placement-title">Copy this stack to</p>
+      <p class="placement-title">Copy to</p>
       <div class="stack-positions" id="copy-positions"></div>
       <div class="title-actions">
         <button type="submit" value="copy">Copy</button>
@@ -138,6 +128,6 @@
   <script src="../catalog.js?v=21"></script>
   <script src="../cue3d.js?v=41"></script>
   <script src="materials.js?v=3"></script>
-  <script src="inlay-designer.js?v=13"></script>
+  <script src="inlay-designer.js?v=14"></script>
 </body>
 </html>

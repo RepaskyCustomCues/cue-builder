@@ -730,12 +730,11 @@ function bindControls() {
     paintStackNote();
     drawStack();
   });
-  document.getElementById("stack-positions").addEventListener("change", syncAddButton);
   document.getElementById("undo-inlay").addEventListener("click", undoDesign);
   document.getElementById("copy-pattern").addEventListener("click", openCopyDialog);
   document.getElementById("copy-form").addEventListener("submit", (event) => {
     const value = event.submitter ? event.submitter.value : "cancel";
-    if (value === "copy") applyCopyPattern();
+    if (value === "copy") applyCopyToFeature();
   });
   document.getElementById("add-to-cue").addEventListener("click", addToCue);
   document.addEventListener("keydown", (event) => {
@@ -1078,21 +1077,6 @@ function publish() {
       || (section === "points" && noPoints);
     button.disabled = disable;
   }
-  for (const input of document.querySelectorAll("#stack-positions input")) {
-    if (input.value === "handle") {
-      input.disabled = blocked;
-      if (blocked) input.checked = false;
-    }
-    if (input.value === "windows") {
-      input.disabled = noWindows;
-      if (noWindows) input.checked = false;
-    }
-    if (input.value === "points") {
-      input.disabled = noPoints;
-      if (noPoints) input.checked = false;
-    }
-  }
-
   document.getElementById("section-note").textContent = sectionNoteFor(design.section);
   document.getElementById("view-caption").textContent = `${SECTION_LABELS[design.section]} · 3D`;
   drawStack();
@@ -1149,44 +1133,87 @@ function alongLabel(along) {
 }
 
 function syncAddButton() {
-  document.getElementById("add-to-cue").disabled = !document.querySelector("#stack-positions input:checked");
+  document.getElementById("add-to-cue").disabled = !activeStack().items.length;
+  document.getElementById("copy-pattern").disabled = !activeStack().items.length || copyTargetSections().length === 0;
+}
+
+function copyTargetSections() {
+  const cue = cueContext();
+  const blocked = wrapBlocksHandle();
+  return SECTIONS.filter((id) => {
+    if (id === design.section) return false;
+    if (id === "handle" && blocked) return false;
+    if (id === "windows" && !cueHasWindows(cue)) return false;
+    if (id === "points" && !cueHasForearmPoints(cue)) return false;
+    return true;
+  });
 }
 
 function openCopyDialog() {
   const root = document.getElementById("copy-positions");
   root.replaceChildren();
-  const cue = cueContext();
-  const blocked = wrapBlocksHandle();
-  for (const id of SECTIONS) {
-    if (id === design.section) continue;
-    if (id === "handle" && blocked) continue;
-    if (id === "windows" && !cueHasWindows(cue)) continue;
-    if (id === "points" && !cueHasForearmPoints(cue)) continue;
+  const targets = copyTargetSections();
+  if (!targets.length) return;
+  targets.forEach((id, index) => {
     const label = document.createElement("label");
     label.className = "sheet-option";
     const input = document.createElement("input");
-    input.type = "checkbox";
+    input.type = "radio";
+    input.name = "copy-target";
     input.value = id;
+    if (index === 0) input.checked = true;
     label.append(input, document.createTextNode(` ${SECTION_LABELS[id]}`));
     root.append(label);
-  }
+  });
   document.getElementById("copy-dialog").showModal();
 }
 
-function applyCopyPattern() {
-  const source = fitStack(activeStack(), design.section);
-  const targets = [...document.querySelectorAll("#copy-positions input:checked")].map((input) => input.value);
-  if (!targets.length || !source.items.length) return;
-  for (const id of targets) {
-    const items = source.items.map((item) => normalizePattern({ ...item, id: design.nextId++ }, id));
-    design.stacks[id] = fitStack({
-      selectedId: items[0] ? items[0].id : null,
-      along: source.along,
-      gaps: [...(source.gaps || [])],
-      items,
-    }, id);
+function featureMaxStackLength(sectionId) {
+  return Math.max(0.05, featureBounds(sectionId).length - EDGE_CLEAR * 2);
+}
+
+function compressStackForFeature(source, sectionId) {
+  const items = source.items.map((item) => normalizePattern({ ...item, id: design.nextId++ }, sectionId));
+  const gaps = items.length > 1 ? items.slice(0, -1).map(() => GAP_CLEAR) : [];
+  const maxStack = featureMaxStackLength(sectionId);
+  let total = stackLengthInches(items, gaps);
+  while (total > maxStack + 1e-6) {
+    let shrunk = false;
+    for (const item of items) {
+      const half = axialHalf(item);
+      if (half > 0.025 + 1e-6) {
+        shrinkItemToHalf(item, Math.max(0.025, half - 0.005));
+        shrunk = true;
+      }
+    }
+    if (!shrunk) break;
+    total = stackLengthInches(items, gaps);
   }
+  const fits = total <= maxStack + 1e-6;
+  const stack = fitStack({
+    selectedId: items[0] ? items[0].id : null,
+    along: source.along,
+    gaps,
+    items,
+  }, sectionId);
+  return { stack, fits };
+}
+
+function applyCopyToFeature() {
+  const selected = document.querySelector("#copy-positions input[name='copy-target']:checked");
+  if (!selected) return;
+  const targetId = selected.value;
+  const source = fitStack(activeStack(), design.section);
+  if (!source.items.length) return;
+  const { stack, fits } = compressStackForFeature(source, targetId);
+  design.stacks[targetId] = stack;
+  const changed = design.section !== targetId;
+  design.section = targetId;
+  if (changed && SectionView && SectionView.resetView) SectionView.resetView();
   publish();
+  if (!fits) {
+    window.alert("Stack must be modified to fit on this feature.");
+  }
 }
 
 function exportPattern(pattern, sectionId) {
@@ -1217,17 +1244,11 @@ function exportStack(sectionId) {
 }
 
 function addToCue() {
-  const positions = [...document.querySelectorAll("#stack-positions input:checked")].map((input) => input.value);
-  if (!positions.length) return;
-  const patterns = {};
-  for (const id of positions) {
-    if (id === "handle" && wrapBlocksHandle()) continue;
-    const exported = exportStack(id);
-    if (!exported.items.length) continue;
-    patterns[id] = exported;
-  }
-  if (!Object.keys(patterns).length) return;
-  const payload = { positions: Object.keys(patterns), patterns };
+  const id = design.section;
+  if (id === "handle" && wrapBlocksHandle()) return;
+  const exported = exportStack(id);
+  if (!exported.items.length) return;
+  const payload = { positions: [id], patterns: { [id]: exported } };
   window.location.href = `../index.html#inlaydesign=${encodeURIComponent(JSON.stringify(payload))}`;
 }
 
