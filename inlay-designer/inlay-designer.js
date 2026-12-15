@@ -932,23 +932,30 @@ function sectionInlaySpec(sectionId, pattern, layout, radiusAt) {
 }
 
 function syncViewZoom() {
-  document.getElementById("view-zoom-out").disabled = false;
+  const state = SectionView && SectionView.zoomState ? SectionView.zoomState() : null;
+  document.getElementById("view-zoom-out").disabled = !(state && state.canZoomOut);
+  document.getElementById("view-zoom-in").disabled = !(state && state.canZoomIn);
   document.getElementById("view-zoom-fit").disabled = false;
-  document.getElementById("view-zoom-in").disabled = false;
   document.getElementById("view-section").classList.add("is-zoomed");
 }
 
 function bindViewZoom() {
   document.getElementById("view-zoom-in").addEventListener("click", () => {
     if (SectionView) SectionView.nudgeZoom(-1);
+    syncViewZoom();
   });
   document.getElementById("view-zoom-out").addEventListener("click", () => {
     if (SectionView) SectionView.nudgeZoom(1);
+    syncViewZoom();
   });
   document.getElementById("view-zoom-fit").addEventListener("click", () => {
     if (SectionView && SectionView.resetView) SectionView.resetView();
     paintView();
+    syncViewZoom();
   });
+  if (SectionView && SectionView.watchView) {
+    SectionView.watchView(() => syncViewZoom());
+  }
 }
 
 function clampNum(value, min, max, fallback) {

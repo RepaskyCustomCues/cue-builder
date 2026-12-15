@@ -20,10 +20,15 @@ function createCueView(target) {
     resetView() {},
     watchView() {},
     nudgeZoom() {},
+    zoomState() {
+      return { zoom: 1, min: 1, max: 1, canZoomIn: false, canZoomOut: false, atFit: true };
+    },
   };
   if (!canvas) return emptyView;
   const gl = canvas.getContext("webgl", { alpha: true, antialias: true, preserveDrawingBuffer: true, premultipliedAlpha: true });
   const MIN_ZOOM = 0.055;
+  const FIT_EXTENT = 0.98;
+  const ZOOM_SEARCH_FAR = 12;
   let yaw = 0.55;
   let roll = 0.4;
   let zoom = 1;
@@ -35,6 +40,8 @@ function createCueView(target) {
   let lastX = 0;
   let lastY = 0;
   let pickBuild = null;
+  let fitZoomCache = 1;
+  let needsFit = true;
 
   if (!gl) {
     const note = document.getElementById("stage-caption");
@@ -100,7 +107,7 @@ function createCueView(target) {
   canvas.addEventListener("contextmenu", (event) => event.preventDefault());
   canvas.addEventListener("wheel", (event) => {
     event.preventDefault();
-    const next = Math.min(2.4, Math.max(MIN_ZOOM, zoom + event.deltaY * 0.0022));
+    const next = clampZoom(zoom + event.deltaY * 0.0022);
     if (next === zoom) return;
     const rect = canvas.getBoundingClientRect();
     const nx = ((event.clientX - rect.left) / rect.width) * 2 - 1;
@@ -119,10 +126,11 @@ function createCueView(target) {
     }
     clampPan();
     zoom = next;
+    viewListener(preset);
   }, { passive: false });
 
   function nudgeZoom(direction) {
-    const next = Math.min(2.4, Math.max(MIN_ZOOM, zoom * (direction < 0 ? 0.8 : 1.25)));
+    const next = clampZoom(zoom * (direction < 0 ? 0.8 : 1.25));
     if (next === zoom) return;
     if (next > zoom) {
       const pull = zoom / next;
@@ -131,6 +139,7 @@ function createCueView(target) {
     }
     zoom = next;
     clampPan();
+    viewListener(preset);
   }
   canvas.tabIndex = 0;
   canvas.addEventListener("keydown", (event) => {
@@ -143,7 +152,18 @@ function createCueView(target) {
     event.preventDefault();
   });
 
-  new ResizeObserver(() => resize()).observe(canvas);
+  new ResizeObserver(() => {
+    const beforeW = canvas.width;
+    const beforeH = canvas.height;
+    const wasFit = Math.abs(zoom - fitZoomCache) < 0.03 && Math.abs(panX) < 0.001 && Math.abs(panY) < 0.001;
+    resize();
+    if ((canvas.width !== beforeW || canvas.height !== beforeH) && pickBuild) {
+      refreshFitZoom();
+      if (needsFit || wasFit) applyFit();
+      else zoom = clampZoom(zoom);
+      viewListener(preset);
+    }
+  }).observe(canvas);
   resize();
   requestAnimationFrame(frame);
   window.addEventListener("beforeprint", beginPrintView);
@@ -176,8 +196,56 @@ function createCueView(target) {
   }
 
   function resetView() {
-    zoom = 1;
     setView("iso");
+    panX = 0;
+    panY = 0;
+    needsFit = true;
+    // Fit after the next mesh update so framing matches the current section.
+    if (pickBuild) {
+      refreshFitZoom();
+      zoom = fitZoomCache;
+    }
+  }
+
+  function applyFit() {
+    if (!pickBuild) return;
+    resize();
+    panX = 0;
+    panY = 0;
+    zoom = refreshFitZoom();
+    needsFit = false;
+    viewListener(preset);
+  }
+
+  function clampZoom(value) {
+    return Math.min(maxZoomOut(), Math.max(MIN_ZOOM, value));
+  }
+
+  function maxZoomOut() {
+    // Maximum zoom-out is Fit: the part just fills the graphic frame.
+    return Math.max(MIN_ZOOM, fitZoomCache || 1);
+  }
+
+  function refreshFitZoom() {
+    if (!pickBuild) {
+      fitZoomCache = 1;
+      return fitZoomCache;
+    }
+    const aspect = canvas.width / Math.max(1, canvas.height);
+    fitZoomCache = fitZoom(aspect);
+    return fitZoomCache;
+  }
+
+  function zoomState() {
+    const maxOut = maxZoomOut();
+    return {
+      zoom,
+      min: MIN_ZOOM,
+      max: maxOut,
+      canZoomIn: zoom > MIN_ZOOM * 1.01,
+      canZoomOut: zoom < maxOut * 0.99,
+      atFit: !needsFit && Math.abs(zoom - maxOut) < 0.03 && Math.abs(panX) < 0.001 && Math.abs(panY) < 0.001,
+    };
   }
 
   function clearPreset() {
@@ -220,13 +288,22 @@ function createCueView(target) {
   }
 
   function fitZoom(aspect) {
+    if (!pickBuild) return 1;
     const samples = cueSamples();
     let near = MIN_ZOOM;
-    let far = 2.4;
-    for (let step = 0; step < 18; step += 1) {
+    let far = ZOOM_SEARCH_FAR;
+    const startExtent = cueExtent(viewMatrices(aspect, 1).mvp, samples);
+    if (!Number.isFinite(startExtent)) return ZOOM_SEARCH_FAR;
+    if (startExtent > FIT_EXTENT) {
+      // Need to zoom out further than 1; raise the search ceiling if needed.
+      while (far < 64 && cueExtent(viewMatrices(aspect, far).mvp, samples) > FIT_EXTENT) {
+        far *= 1.6;
+      }
+    }
+    for (let step = 0; step < 20; step += 1) {
       const mid = (near + far) / 2;
       const extent = cueExtent(viewMatrices(aspect, mid).mvp, samples);
-      if (extent > 0.9) near = mid;
+      if (extent > FIT_EXTENT) near = mid;
       else far = mid;
     }
     return far;
@@ -257,13 +334,14 @@ function createCueView(target) {
   function cueSamples() {
     const points = [];
     const mid = (pickBuild.x0 + pickBuild.x1) / 2;
-    const steps = 16;
+    const steps = 24;
     for (let i = 0; i <= steps; i += 1) {
       const x = pickBuild.x0 + (pickBuild.x1 - pickBuild.x0) * (i / steps);
       const wx = (x - mid) * INCH;
-      const wr = Math.max(0.0004, pickBuild.radiusAt(x) * INCH);
-      for (let turn = 0; turn < 8; turn += 1) {
-        const angle = (turn / 8) * Math.PI * 2;
+      // Slight radius pad so Fit clears veneers / point flare in the frame.
+      const wr = Math.max(0.0004, pickBuild.radiusAt(x) * INCH) * 1.06;
+      for (let turn = 0; turn < 12; turn += 1) {
+        const angle = (turn / 12) * Math.PI * 2;
         points.push([wx, Math.cos(angle) * wr, Math.sin(angle) * wr]);
       }
     }
@@ -292,7 +370,11 @@ function createCueView(target) {
       beginPrintView();
       return;
     }
+    refreshFitZoom();
+    if (needsFit) applyFit();
+    else zoom = clampZoom(zoom);
     draw();
+    viewListener(preset);
   }
 
   function frame() {
@@ -965,7 +1047,18 @@ function createCueView(target) {
     atlas = next;
   }
 
-  return { update, setAtlas, setAtlasPixels, setWoodImages, pick, setView, resetView, nudgeZoom, watchView(fn) { viewListener = fn; } };
+  return {
+    update,
+    setAtlas,
+    setAtlasPixels,
+    setWoodImages,
+    pick,
+    setView,
+    resetView,
+    nudgeZoom,
+    zoomState,
+    watchView(fn) { viewListener = fn; },
+  };
 }
 
 function programFrom(gl, vert, frag) {
