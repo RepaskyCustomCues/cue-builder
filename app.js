@@ -2304,9 +2304,11 @@ function rectLayerAt(spec, x, angle, radius, octaves, pixelInches) {
     const x1 = spec.x1 + inside.pad;
     const edge = Math.min(x - x0, x1 - x, (half - delta) * Math.max(radius, 0.05));
     const cover = Math.max(0, Math.min(1, edge / feather + 0.5));
-    const colorOf = (layer) => (layer.wood
-      ? { rgb: photoWoodRgb(spec.wood, x, angle, radius, octaves), kind: "wood" }
-      : { rgb: photoFinish(layer.rgb, x, angle, octaves), kind: "veneer" });
+    const colorOf = (layer) => {
+      if (!layer.wood) return { rgb: photoFinish(layer.rgb, x, angle, octaves), kind: "veneer" };
+      if (spec.decorative) return inlaySurface(spec, x, angle, radius, octaves);
+      return { rgb: photoWoodRgb(spec.wood, x, angle, radius, octaves), kind: "wood" };
+    };
     if (!best || inside.lift > best.lift) {
       const top = colorOf(inside);
       if (cover >= 0.995) {
@@ -2522,11 +2524,9 @@ function dotLayerAt(spec, x, angle, radius, octaves, pixelInches) {
     const dist = Math.hypot(along, around);
     if (dist > rad + feather) continue;
     const cover = Math.max(0, Math.min(1, (rad - dist) / feather + 0.5));
-    const rgb = spec.fill
-      ? photoFinish(spec.fill, x, angle, octaves)
-      : photoWoodRgb(spec.wood, x, angle, radius, octaves);
+    const surface = inlaySurface(spec, x, angle, radius, octaves);
     if (!best || cover > best.cover) {
-      best = { rgb, kind: "inlay", cover, lift: 0.03 };
+      best = { rgb: surface.rgb, kind: surface.kind, cover, lift: 0.03 };
     }
   }
   if (!best) return null;
@@ -2649,9 +2649,21 @@ function photoRing(x, x0, x1, bands) {
 }
 
 function metalBand(hex) {
-  return hex === "#d9dee2" || hex === "#8e979e" || hex === "#c5c9ce" || hex === "#c5ccd1"
-    || hex === "#c6a15a" || hex === "#c9a24e" || hex === "#b87333" || hex === "#b86a3d"
-    || hex === "#e4e7ea";
+  const value = String(hex || "").toLowerCase();
+  return value === "#d9dee2" || value === "#8e979e" || value === "#c5c9ce" || value === "#c5ccd1"
+    || value === "#c6a15a" || value === "#c9a24e" || value === "#b87333" || value === "#b86a3d"
+    || value === "#e4e7ea";
+}
+
+function inlaySurface(spec, x, angle, radius, octaves) {
+  const hex = spec.fillHex || (spec.wood && spec.wood.fill) || "";
+  if (metalBand(hex) || spec.materialKind === "metal") {
+    return { rgb: hexToUnit(hex || "#b87333"), kind: "metal" };
+  }
+  if (spec.fill) {
+    return { rgb: photoFinish(spec.fill, x, angle, octaves), kind: "inlay" };
+  }
+  return { rgb: photoWoodRgb(spec.wood, x, angle, radius, octaves), kind: "wood" };
 }
 
 function linenWeave(x, angle, radius, color) {
@@ -3625,6 +3637,7 @@ function decorativeInlaySpecs(layout) {
           layerPads: [],
           fill: hexToUnit(pattern.fill),
           fillHex: pattern.fill,
+          materialKind: pattern.kind || "wood",
           colorAt: null,
           veneers: [],
           wood: { id: pattern.material, fill: pattern.fill, photo: null, grain: "straight" },
@@ -3649,6 +3662,7 @@ function decorativeInlaySpecs(layout) {
           x1,
           fill: hexToUnit(pattern.fill),
           fillHex: pattern.fill,
+          materialKind: pattern.kind || "wood",
           veneers: [],
           wood: { id: pattern.material, fill: pattern.fill, photo: null, grain: "straight" },
         });
