@@ -61,6 +61,7 @@ let draggedWood = null;
 let selectedWood = null;
 let shaftShown = false;
 let woodLayout = null;
+let liveDecorativeSpecs = [];
 let renderScene = null;
 let renderPpi = 48;
 let renderFitPpi = 48;
@@ -1950,8 +1951,6 @@ function cueLayout(current) {
     shaftCustom,
   };
 }
-
-let liveDecorativeSpecs = [];
 
 function cueBreaks(layout) {
   const breaks = [
