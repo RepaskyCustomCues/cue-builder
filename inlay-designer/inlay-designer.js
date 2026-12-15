@@ -79,7 +79,10 @@ function loadDesign() {
 function normalizePattern(raw, sectionId) {
   const shape = raw && raw.shape === "strip" ? "strip" : "round";
   const material = materialById(raw && raw.material) ? raw.material : "ebony";
-  const count = clampInt(raw && raw.count, 1, 36);
+  const rule = placementRule(sectionId);
+  const count = rule.lockCount
+    ? clampInt(rule.count, 1, 36)
+    : clampInt(raw && raw.count, 1, 36);
   const diameter = nearest(Number(raw && raw.diameter), DOT_DIAMETERS, 0.078);
   const feature = featureBounds(sectionId);
   const maxLength = Math.max(STRIP_WIDTH, feature.length - EDGE_CLEAR * 2);
@@ -92,6 +95,8 @@ function normalizePattern(raw, sectionId) {
     length: Math.round(length * 100) / 100,
     along: Math.round(along * 100) / 100,
     material,
+    angleOffset: rule.angleOffset || 0,
+    placement: rule.mode || "free",
   };
 }
 
@@ -163,24 +168,78 @@ function wrapBlocksHandle() {
   return wrap === "leather" || wrap === "linen";
 }
 
+function sleeveHasPointFeatures(cue) {
+  return cue.sleevePoints !== "none" && cue.sleevePoints !== "rectangles";
+}
+
+function cueHasWindows(cue) {
+  if (!cue.windowedPoints) return false;
+  return cue.points !== "none" || sleeveHasPointFeatures(cue);
+}
+
+function cueHasForearmPoints(cue) {
+  return cue.points !== "none";
+}
+
+function featureCountFor(sectionId, cue) {
+  if (sectionId === "windows") {
+    if (sleeveHasPointFeatures(cue) && cue.windowedPoints) {
+      return pointCountFor(cue.sleevePoints);
+    }
+    return pointCountFor(cue.points);
+  }
+  if (sectionId === "sleeve" && sleeveHasPointFeatures(cue)) {
+    return pointCountFor(cue.sleevePoints);
+  }
+  if (sectionId === "forearm" || sectionId === "points") {
+    return pointCountFor(cue.points);
+  }
+  return 0;
+}
+
+function placementRule(sectionId) {
+  const cue = cueContext();
+  if (sectionId === "windows" && cueHasWindows(cue)) {
+    const count = Math.max(1, featureCountFor("windows", cue));
+    return { count, angleOffset: 0, lockCount: true, mode: "in" };
+  }
+  if (sectionId === "points" && cueHasForearmPoints(cue)) {
+    const count = Math.max(1, featureCountFor("points", cue));
+    return { count, angleOffset: 0, lockCount: true, mode: "in" };
+  }
+  if (sectionId === "forearm" && cueHasForearmPoints(cue)) {
+    const count = Math.max(1, featureCountFor("forearm", cue));
+    return { count, angleOffset: Math.PI / count, lockCount: true, mode: "between" };
+  }
+  if (sectionId === "sleeve" && sleeveHasPointFeatures(cue)) {
+    const count = Math.max(1, featureCountFor("sleeve", cue));
+    return { count, angleOffset: Math.PI / count, lockCount: true, mode: "between" };
+  }
+  return { count: null, angleOffset: 0, lockCount: false, mode: "free" };
+}
+
 function sectionNoteFor(sectionId) {
   const cue = cueContext();
   if (sectionId === "sleeve") {
     if (cue.sleevePoints === "rectangles") return "Showing the current butt sleeve with its rectangular inlays. Add dots or strips on this sleeve.";
-    if (cue.sleevePoints !== "none" && cue.windowedPoints) return "Showing the current butt sleeve with its windowed points. Add dots or strips on this sleeve.";
-    if (cue.sleevePoints !== "none") return "Showing the current butt sleeve with its points. Add dots or strips on this sleeve.";
+    if (sleeveHasPointFeatures(cue) && cue.windowedPoints) {
+      return "Showing the current butt sleeve with its windows. Inlays sit centered between the windows.";
+    }
+    if (sleeveHasPointFeatures(cue)) {
+      return "Showing the current butt sleeve with its points. Inlays sit centered between the points.";
+    }
     return "Showing the current butt sleeve wood. Add dots or strips on this sleeve.";
   }
   if (sectionId === "windows") {
-    if (cue.windowedPoints) return "Showing the current cue windows. Place inlays inside those openings.";
-    return "This cue has no windows yet. Turn on windowed points in Cue Forge to shape this feature.";
+    if (cueHasWindows(cue)) return "Place inlays centered in each window. Count matches the number of windows.";
+    return "This cue has no windows. Turn on windowed points in Cue Forge to use this section.";
   }
   if (sectionId === "points") {
-    if (cue.points === "none") return "This cue has a plain forearm. Choose forearm points in Cue Forge to place inlays in the points.";
-    return "Showing the current forearm points. Place inlays inside the point wedges.";
+    if (!cueHasForearmPoints(cue)) return "This cue has a plain forearm. Choose forearm points in Cue Forge to place inlays in the points.";
+    return "Place inlays centered in each forearm point. Count matches the number of points.";
   }
   if (sectionId === "forearm") {
-    if (cue.points !== "none") return "Showing the current forearm with its points. Add inlays on the forearm wood.";
+    if (cueHasForearmPoints(cue)) return "Showing the current forearm with its points. Inlays sit centered between the points.";
     return "Showing the current plain forearm. Add dots or strips on this forearm.";
   }
   return SECTION_NOTES[sectionId] || "";
@@ -329,7 +388,10 @@ function bindControls() {
   for (const button of document.querySelectorAll("[data-section]")) {
     button.addEventListener("click", () => {
       const section = button.dataset.section;
+      const cue = cueContext();
       if (section === "handle" && wrapBlocksHandle()) return;
+      if (section === "windows" && !cueHasWindows(cue)) return;
+      if (section === "points" && !cueHasForearmPoints(cue)) return;
       const changed = design.section !== section;
       design.section = section;
       if (changed && SectionView && SectionView.resetView) SectionView.resetView();
@@ -462,7 +524,10 @@ function snapshot() {
 }
 
 function publish() {
+  const cue = cueContext();
   if (design.section === "handle" && wrapBlocksHandle()) design.section = "sleeve";
+  if (design.section === "windows" && !cueHasWindows(cue)) design.section = "sleeve";
+  if (design.section === "points" && !cueHasForearmPoints(cue)) design.section = "forearm";
   fitPattern(design.section);
   const current = snapshot();
   if (!restoring && lastSnapshot && lastSnapshot !== current) {
@@ -473,18 +538,31 @@ function publish() {
   document.getElementById("undo-inlay").disabled = history.length === 0;
 
   const pattern = activePattern();
+  const rule = placementRule(design.section);
   const blocked = wrapBlocksHandle();
+  const noWindows = !cueHasWindows(cue);
+  const noPoints = !cueHasForearmPoints(cue);
   document.getElementById("handle-block").hidden = !blocked;
   for (const button of document.querySelectorAll("[data-section]")) {
     const section = button.dataset.section;
     button.setAttribute("aria-pressed", String(section === design.section));
-    const disable = section === "handle" && blocked;
+    const disable = (section === "handle" && blocked)
+      || (section === "windows" && noWindows)
+      || (section === "points" && noPoints);
     button.disabled = disable;
   }
   for (const input of document.querySelectorAll("#stack-positions input")) {
     if (input.value === "handle") {
       input.disabled = blocked;
       if (blocked) input.checked = false;
+    }
+    if (input.value === "windows") {
+      input.disabled = noWindows;
+      if (noWindows) input.checked = false;
+    }
+    if (input.value === "points") {
+      input.disabled = noPoints;
+      if (noPoints) input.checked = false;
     }
   }
 
@@ -495,6 +573,8 @@ function publish() {
   document.getElementById("round-only").hidden = pattern.shape !== "round";
   document.getElementById("strip-only").hidden = pattern.shape !== "strip";
 
+  countInput.disabled = rule.lockCount;
+  angleInput.disabled = rule.lockCount;
   if (document.activeElement !== countInput) countInput.value = String(pattern.count);
   if (document.activeElement !== angleInput) angleInput.value = (360 / pattern.count).toFixed(1);
   diameterInput.value = pattern.diameter.toFixed(3);
@@ -531,10 +611,13 @@ function syncAddButton() {
 function openCopyDialog() {
   const root = document.getElementById("copy-positions");
   root.replaceChildren();
+  const cue = cueContext();
   const blocked = wrapBlocksHandle();
   for (const id of SECTIONS) {
     if (id === design.section) continue;
     if (id === "handle" && blocked) continue;
+    if (id === "windows" && !cueHasWindows(cue)) continue;
+    if (id === "points" && !cueHasForearmPoints(cue)) continue;
     const label = document.createElement("label");
     label.className = "sheet-option";
     const input = document.createElement("input");
@@ -567,6 +650,8 @@ function exportPattern(pattern, sectionId) {
     length: fitted.length,
     width: STRIP_WIDTH,
     along: fitted.along,
+    angleOffset: fitted.angleOffset || 0,
+    placement: fitted.placement || "free",
     material: material.id,
     name: material.name,
     kind: material.kind,
@@ -705,7 +790,37 @@ function componentPointSpecs(sectionId, cue, layout, radiusAt) {
       );
       if (spec) specs.push(spec);
     }
-  } else if (sectionId === "forearm" || sectionId === "points" || sectionId === "windows") {
+  } else if (sectionId === "windows") {
+    const onSleeve = sleeveHasPointFeatures(cue) && cue.windowedPoints;
+    if (onSleeve) {
+      const sleeveStyle = pointStyle(cue.sleevePoints);
+      const spec = makePointSpec(
+        sleeveStyle,
+        inlayFill,
+        veneerIds,
+        layout.sleeve1,
+        layout.sleevePoint,
+        layout.sleeve0 + 0.03,
+        true,
+        cue.bridgedVeneers,
+        radiusAt(layout.sleeve1)
+      );
+      if (spec) specs.push(spec);
+    } else if (forearmStyle && forearmStyle.count) {
+      const spec = makePointSpec(
+        forearmStyle,
+        inlayFill,
+        veneerIds,
+        layout.aJoint1,
+        layout.point1,
+        layout.ring0 - 0.05,
+        cue.windowedPoints,
+        cue.bridgedVeneers,
+        radiusAt(layout.aJoint1)
+      );
+      if (spec) specs.push(spec);
+    }
+  } else if (sectionId === "forearm" || sectionId === "points") {
     if (forearmStyle && forearmStyle.count) {
       const spec = makePointSpec(
         forearmStyle,
@@ -789,6 +904,7 @@ function sectionInlaySpec(sectionId, pattern, layout, radiusAt) {
       shape: "rect",
       decorative: true,
       count: pattern.count,
+      angleOffset: pattern.angleOffset || 0,
       x0,
       x1,
       widthIn: STRIP_WIDTH,
@@ -805,6 +921,7 @@ function sectionInlaySpec(sectionId, pattern, layout, radiusAt) {
     shape: "dot",
     decorative: true,
     count: pattern.count,
+    angleOffset: pattern.angleOffset || 0,
     diameter,
     center,
     x0: center - radius,

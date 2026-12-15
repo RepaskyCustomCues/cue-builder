@@ -3359,6 +3359,12 @@ function parseInlayPattern(raw) {
   ));
   const length = Math.max(INLAY_STRIP_WIDTH, Number(pattern.length) || 0.5);
   const along = Math.min(1, Math.max(0, Number(pattern.along) || 0.5));
+  const placement = pattern.placement === "between" || pattern.placement === "in"
+    ? pattern.placement
+    : "free";
+  const angleOffset = Number.isFinite(Number(pattern.angleOffset))
+    ? Number(pattern.angleOffset)
+    : (placement === "between" ? Math.PI / count : 0);
   return {
     shape,
     count,
@@ -3366,6 +3372,8 @@ function parseInlayPattern(raw) {
     length,
     width: INLAY_STRIP_WIDTH,
     along,
+    angleOffset,
+    placement,
     material: pattern.material || "ebony",
     name: pattern.name || "Inlay",
     kind: pattern.kind || "wood",
@@ -3409,10 +3417,14 @@ function decorativeInlaySpecs(layout) {
       x0 = Math.max(span.x0 + INLAY_EDGE_CLEAR, center - length / 2);
       x1 = Math.min(span.x1 - INLAY_EDGE_CLEAR, center + length / 2);
       const thinRadius = radiusInches((x0 + x1) / 2, layout, state.taper);
+      const angleOffset = Number.isFinite(Number(pattern.angleOffset))
+        ? Number(pattern.angleOffset)
+        : (pattern.placement === "between" && pattern.count ? Math.PI / pattern.count : 0);
       specs.push({
         shape: "rect",
         decorative: true,
         count: pattern.count,
+        angleOffset,
         x0,
         x1,
         widthIn: INLAY_STRIP_WIDTH,
@@ -3431,10 +3443,14 @@ function decorativeInlaySpecs(layout) {
       x0 = Math.max(span.x0 + INLAY_EDGE_CLEAR * 0.5, center - radius);
       x1 = Math.min(span.x1 - INLAY_EDGE_CLEAR * 0.5, center + radius);
       if (x1 - x0 < 0.02) continue;
+      const angleOffset = Number.isFinite(Number(pattern.angleOffset))
+        ? Number(pattern.angleOffset)
+        : (pattern.placement === "between" && pattern.count ? Math.PI / pattern.count : 0);
       specs.push({
         shape: "dot",
         decorative: true,
         count: pattern.count,
+        angleOffset,
         diameter,
         center,
         x0,

@@ -558,7 +558,7 @@ function createCueView(target) {
       extra: 0,
       lift: 0.004 + (spec.veneers || []).length * 0.003 + 0.003,
     });
-    const start = Math.PI / 2;
+    const start = Math.PI / 2 + (Number(spec.angleOffset) || 0);
     for (let point = 0; point < count; point += 1) {
       const center = start + point * (Math.PI * 2 / count);
       for (const layer of layers) {
@@ -838,7 +838,7 @@ function createCueView(target) {
       ? Number(spec.center)
       : ((Number(spec.x0) || 0) + (Number(spec.x1) || 0)) / 2;
     const lift = 0.006;
-    const start = Math.PI / 2;
+    const start = Math.PI / 2 + (Number(spec.angleOffset) || 0);
     const rings = 7;
     const slices = 24;
     const color = spec.fill || [0.15, 0.12, 0.1];
