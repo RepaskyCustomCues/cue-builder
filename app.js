@@ -645,7 +645,6 @@ function commit() {
   drawCue();
   lastItems = lineItems(state);
   renderSpec(lastItems);
-  document.title = `${state.name} · Repasky Custom Cues Cue Forge`;
   localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
   writeHash();
 }
