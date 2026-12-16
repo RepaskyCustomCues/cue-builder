@@ -384,13 +384,38 @@ function fitStack(stack, sectionId) {
   };
 }
 
+function stackAroundCount(stack) {
+  const items = stack && Array.isArray(stack.items) ? stack.items : [];
+  if (!items.length) return 8;
+  return clampInt(items[0].count, 1, 36);
+}
+
+function applyStackAround(count) {
+  const stack = activeStack();
+  if (!stack.items.length) return;
+  const sectionId = design.section;
+  const rule = placementRule(sectionId);
+  let next = rule.lockCount ? clampInt(rule.count, 1, 36) : clampInt(count, 1, 36);
+  for (const item of stack.items) {
+    item.count = next;
+    fitAroundSize(sectionId, item, next);
+  }
+  if (!rule.lockCount) {
+    next = stack.items.reduce((limit, item) => Math.min(limit, maxAroundCount(sectionId, item)), next);
+    next = clampInt(next, 1, 36);
+  }
+  for (const item of stack.items) item.count = next;
+  publish();
+}
+
 function draftForAdd(sectionId, source) {
   const stack = activeStack();
   const span = Math.max(featureBounds(sectionId).length, 0.05);
   const room = span - EDGE_CLEAR * 2 - stackLengthInches(stack.items, stack.gaps || []);
+  const stackCount = stackAroundCount(stack);
   const base = source
-    ? normalizePattern({ ...source, id: design.nextId }, sectionId)
-    : normalizePattern(blankPattern(design.nextId), sectionId);
+    ? normalizePattern({ ...source, id: design.nextId, count: stackCount }, sectionId)
+    : normalizePattern({ ...blankPattern(design.nextId), count: stackCount }, sectionId);
   const sizes = source
     ? [base]
     : [
@@ -640,17 +665,11 @@ function bindControls() {
     });
   }
   countInput.addEventListener("input", () => {
-    const pattern = activePattern();
-    if (!pattern) return;
-    pattern.count = clampInt(countInput.value, 1, 36);
-    publish();
+    applyStackAround(clampInt(countInput.value, 1, 36));
   });
   angleInput.addEventListener("change", () => {
-    const pattern = activePattern();
-    if (!pattern) return;
     const spacing = clampNum(angleInput.value, 10, 360, 45);
-    pattern.count = clampInt(Math.round(360 / spacing), 1, 36);
-    publish();
+    applyStackAround(clampInt(Math.round(360 / spacing), 1, 36));
   });
   startAngleInput.addEventListener("change", () => {
     const stack = activeStack();
@@ -1385,8 +1404,9 @@ function publish() {
 
   countInput.disabled = rule.lockCount;
   angleInput.disabled = rule.lockCount;
-  if (document.activeElement !== countInput) countInput.value = String(pattern.count);
-  if (document.activeElement !== angleInput) angleInput.value = (360 / pattern.count).toFixed(1);
+  const around = stackAroundCount(stack);
+  if (document.activeElement !== countInput) countInput.value = String(around);
+  if (document.activeElement !== angleInput) angleInput.value = (360 / around).toFixed(1);
 
   for (const button of document.querySelectorAll("#materials .material-tile")) {
     button.setAttribute("aria-pressed", String(button.dataset.material === pattern.material));
