@@ -71,6 +71,12 @@ let sleeveSliderSliding = "";
 let sleeveSliderPaintQueued = 0;
 let sleeveSliderPainted = null;
 let sleeveSliderCommitted = null;
+let drawnCueKey = null;
+let hashWriteQueued = 0;
+let lastWrittenHash = "";
+let choicesSignature = "";
+let pointCountSignature = "";
+let cuePaintQueued = 0;
 let renderScene = null;
 let renderPpi = 48;
 let renderFitPpi = 48;
@@ -244,7 +250,10 @@ function init() {
   document.getElementById("epoxy-color").addEventListener("input", onEpoxyColor);
   document.getElementById("epoxy-done").addEventListener("click", () => {
     document.getElementById("epoxy-dialog").close();
+    commit();
   });
+  window.addEventListener("pagehide", flushHashWrite);
+  window.addEventListener("beforeunload", flushHashWrite);
   document.querySelector(".legend").addEventListener("click", onGoto);
   document.getElementById("shaft-toggle").addEventListener("click", () => {
     if (state.shaft === "none") return;
@@ -357,7 +366,11 @@ function onChoice(event) {
 
 function onEpoxyColor(event) {
   state.epoxyColor = readHex(event.target.value);
-  commit();
+  lastItems = lineItems(state);
+  renderSpec(lastItems);
+  scheduleCuePaint();
+  scheduleHashWrite();
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
 }
 
 function openEpoxyPicker() {
@@ -765,6 +778,45 @@ function commitName() {
   localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
 }
 
+function cueVisualKey() {
+  const visual = {};
+  for (const key of STATE_KEYS) {
+    if (key === "name" || key === "weight" || key === "tipBrand") continue;
+    visual[key] = state[key];
+  }
+  return JSON.stringify({
+    state: visual,
+    rings: appliedRings,
+    inlays: appliedInlays,
+    shaftShown,
+    woodsReady,
+  });
+}
+
+function scheduleCuePaint() {
+  if (cuePaintQueued) return;
+  cuePaintQueued = window.setTimeout(() => {
+    cuePaintQueued = 0;
+    if (cueVisualKey() !== drawnCueKey) drawCue();
+  }, 0);
+}
+
+function scheduleHashWrite() {
+  if (hashWriteQueued) return;
+  hashWriteQueued = window.setTimeout(() => {
+    hashWriteQueued = 0;
+    writeHash();
+  }, 160);
+}
+
+function flushHashWrite() {
+  if (hashWriteQueued) {
+    window.clearTimeout(hashWriteQueued);
+    hashWriteQueued = 0;
+  }
+  writeHash();
+}
+
 function commit(skipCueDraw) {
   state = normalize(state);
   if (state.wrap === "leather" || state.wrap === "linen") {
@@ -801,21 +853,17 @@ function commit(skipCueDraw) {
   syncSleeveLengthSlider();
   syncSleeveInlaySliders();
   paintSelection();
-  if (!skipCueDraw) {
-    drawCue();
-    pointReachPainted = state.pointReach;
-    sleeveSliderPainted = sleeveSizeKey();
-  } else {
-    pointReachPainted = state.pointReach;
-    sleeveSliderPainted = sleeveSizeKey();
-  }
+  if (!skipCueDraw && cueVisualKey() !== drawnCueKey) drawCue();
+  pointReachPainted = state.pointReach;
+  sleeveSliderPainted = sleeveSizeKey();
   pointReachCommitted = state.pointReach;
   sleeveSliderCommitted = sleeveSizeKey();
   lastItems = lineItems(state);
   renderSpec(lastItems);
   lockPageTitle();
   localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-  writeHash();
+  if (!lastWrittenHash) writeHash();
+  else scheduleHashWrite();
 }
 
 function blankState() {
@@ -882,7 +930,10 @@ function writeHash() {
     if (key === "name") continue;
     params.set(key, String(state[key]));
   }
-  history.replaceState(null, "", `#${params.toString()}`);
+  const next = `#${params.toString()}`;
+  if (next === lastWrittenHash && location.hash === next) return;
+  lastWrittenHash = next;
+  history.replaceState(null, "", next);
 }
 
 function normalize(input) {
@@ -1319,6 +1370,12 @@ function renderTipBrands() {
 
 function renderPointCount() {
   const select = document.getElementById("point-count");
+  const signature = String(Boolean(state.windowedPoints));
+  if (pointCountSignature === signature && select.options.length) {
+    select.value = state.points;
+    return;
+  }
+  pointCountSignature = signature;
   select.replaceChildren(...catalog.points.filter((item) => item.id !== "none").map((item) => {
     const option = document.createElement("option");
     option.value = item.id;
@@ -1406,8 +1463,42 @@ function fillChoice(group) {
   select.value = value == null ? "" : String(value);
 }
 
+function choiceSyncSignature() {
+  return [
+    state.points,
+    state.sleevePoints,
+    state.windowedPoints,
+    state.bridgedVeneers,
+    state.veneers,
+    state.pointWood,
+    state.epoxyColor,
+    JSON.stringify(appliedRings),
+  ].join("|");
+}
+
+function syncChoiceValues() {
+  for (const group of choiceItems.keys()) {
+    const spec = choiceItems.get(group);
+    const select = document.getElementById(spec.mountId);
+    if (!select || select.tagName !== "SELECT") continue;
+    if (appliedRings[group]) {
+      select.value = "";
+      continue;
+    }
+    const value = group === "sleevePoints"
+      ? (state.sleevePoints === "rectangles" ? "rectangles" : (state.sleevePoints !== "none" ? "match" : "none"))
+      : state[group];
+    select.value = value == null ? "" : String(value);
+  }
+}
+
 function syncChoices() {
-  for (const group of choiceItems.keys()) fillChoice(group);
+  const signature = choiceSyncSignature();
+  if (signature === choicesSignature) syncChoiceValues();
+  else {
+    choicesSignature = signature;
+    for (const group of choiceItems.keys()) fillChoice(group);
+  }
   const pointsOff = state.points === "none";
   const sleeveOff = state.sleevePoints === "none";
   document.getElementById("opt-pointWood").disabled = pointsOff && sleeveOff;
@@ -2294,6 +2385,7 @@ function drawCue() {
   const buttEnd = Math.max(layout.collar1, layout.shaftRing1);
   const x1 = state.shaft !== "none" && shaftShown ? layout.x1 : buttEnd;
   const breaks = cueBreaks(layout).filter((x) => x <= x1 + 0.0001);
+  drawnCueKey = cueVisualKey();
   CueView.update({
     x0: layout.x0,
     x1,

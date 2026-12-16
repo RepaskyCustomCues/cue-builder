@@ -42,6 +42,7 @@ function createCueView(target) {
   let pickBuild = null;
   let fitZoomCache = 1;
   let needsFit = true;
+  let drawQueued = false;
 
   if (!gl) {
     const note = document.getElementById("stage-caption");
@@ -90,11 +91,13 @@ function createCueView(target) {
       panX -= dx / rect.width * 2 * halfW;
       panY += dy / rect.height * 2 * halfH;
       clampPan();
+      requestDraw();
       return;
     }
     yaw += dx * 0.01;
     roll += dy * 0.01;
     clearPreset();
+    requestDraw();
   });
   canvas.addEventListener("pointerup", () => {
     dragging = false;
@@ -127,6 +130,7 @@ function createCueView(target) {
     clampPan();
     zoom = next;
     viewListener(preset);
+    requestDraw();
   }, { passive: false });
 
   function nudgeZoom(direction) {
@@ -140,6 +144,7 @@ function createCueView(target) {
     zoom = next;
     clampPan();
     viewListener(preset);
+    requestDraw();
   }
   canvas.tabIndex = 0;
   canvas.addEventListener("keydown", (event) => {
@@ -149,6 +154,7 @@ function createCueView(target) {
     else if (event.key === "ArrowDown") roll += 0.14;
     else return;
     clearPreset();
+    requestDraw();
     event.preventDefault();
   });
 
@@ -162,10 +168,13 @@ function createCueView(target) {
       if (needsFit || wasFit) applyFit();
       else zoom = clampZoom(zoom);
       viewListener(preset);
+      requestDraw();
     }
   }).observe(canvas);
   resize();
-  requestAnimationFrame(frame);
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) requestDraw();
+  });
   window.addEventListener("beforeprint", beginPrintView);
   window.addEventListener("afterprint", endPrintView);
   window.matchMedia("print").addEventListener("change", (event) => {
@@ -193,6 +202,7 @@ function createCueView(target) {
       roll = Math.asin(1 / Math.sqrt(3));
     }
     viewListener(preset);
+    requestDraw();
   }
 
   function resetView() {
@@ -205,6 +215,7 @@ function createCueView(target) {
       refreshFitZoom();
       zoom = fitZoomCache;
     }
+    requestDraw();
   }
 
   function applyFit() {
@@ -215,6 +226,7 @@ function createCueView(target) {
     zoom = refreshFitZoom();
     needsFit = false;
     viewListener(preset);
+    requestDraw();
   }
 
   function clampZoom(value) {
@@ -377,9 +389,13 @@ function createCueView(target) {
     viewListener(preset);
   }
 
-  function frame() {
-    requestAnimationFrame(frame);
-    draw();
+  function requestDraw() {
+    if (drawQueued || document.hidden) return;
+    drawQueued = true;
+    requestAnimationFrame(() => {
+      drawQueued = false;
+      draw();
+    });
   }
 
   function clampPan() {
@@ -1027,6 +1043,7 @@ function createCueView(target) {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    requestDraw();
   }
 
   function setAtlasPixels(pixels, width, height) {
@@ -1037,6 +1054,7 @@ function createCueView(target) {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    requestDraw();
   }
 
   /* Places each 512×64 wood photo on a new atlas without reading its pixels.
@@ -1056,6 +1074,7 @@ function createCueView(target) {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     gl.deleteTexture(atlas);
     atlas = next;
+    requestDraw();
   }
 
   return {
