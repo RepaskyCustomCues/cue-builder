@@ -1748,10 +1748,8 @@ function cueDocumentFile() {
   return new File([cueDocumentBlob()], cueFileName(), { type: "application/json" });
 }
 
-function saveCueFile() {
-  const button = document.getElementById("save-cue");
-  const previous = button.textContent;
-  const url = URL.createObjectURL(cueDocumentBlob());
+function downloadCueFile(blob) {
+  const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;
   link.download = cueFileName();
@@ -1759,10 +1757,55 @@ function saveCueFile() {
   link.click();
   link.remove();
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-  button.textContent = "Saved";
-  window.setTimeout(() => {
-    button.textContent = previous;
-  }, 1400);
+}
+
+async function writeCueFile() {
+  const blob = cueDocumentBlob();
+  if (typeof window.showSaveFilePicker !== "function") {
+    downloadCueFile(blob);
+    return true;
+  }
+  try {
+    const handle = await window.showSaveFilePicker({
+      id: "cue-forge-save",
+      startIn: "documents",
+      suggestedName: cueFileName(),
+      types: [
+        {
+          description: "Repasky cue file",
+          accept: { "application/json": [".RCF", ".rcf"] },
+        },
+      ],
+    });
+    const writable = await handle.createWritable();
+    await writable.write(blob);
+    await writable.close();
+    return true;
+  } catch (error) {
+    if (error && error.name === "AbortError") return false;
+    throw error;
+  }
+}
+
+async function saveCueFile() {
+  const button = document.getElementById("save-cue");
+  const previous = button.textContent;
+  button.disabled = true;
+  try {
+    const saved = await writeCueFile();
+    if (!saved) return;
+    button.textContent = "Saved";
+    window.setTimeout(() => {
+      button.textContent = previous;
+    }, 1400);
+  } catch (error) {
+    button.textContent = "Save failed";
+    window.setTimeout(() => {
+      button.textContent = previous;
+    }, 1800);
+  } finally {
+    button.disabled = false;
+  }
 }
 
 function parseCueDocument(raw) {

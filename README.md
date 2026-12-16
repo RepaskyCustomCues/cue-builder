@@ -12,6 +12,8 @@ python3 -m http.server 8765 --bind 127.0.0.1
 
 Open `http://127.0.0.1:8765/`.
 
+Save Cue opens the system Save As dialog so the `.RCF` file can be named and placed. Open Cue loads a saved `.RCF` file.
+
 ## Designers
 
 - **Ring designer** — `ring-designer/` — stacked ring faces, grooves, and dots
