@@ -65,6 +65,8 @@ let woodLayout = null;
 let liveDecorativeSpecs = [];
 let pointReachSliding = false;
 let pointReachPaintQueued = 0;
+let pointReachPainted = null;
+let pointReachCommitted = null;
 let renderScene = null;
 let renderPpi = 48;
 let renderFitPpi = 48;
@@ -185,22 +187,23 @@ function init() {
     state.weight = readWeight(weightInput.value);
     commit();
   });
+  pointReachInput.step = "1";
+  pointReachInput.min = "5";
+  pointReachInput.max = "10";
   pointReachInput.addEventListener("pointerdown", () => {
     pointReachSliding = true;
   });
   window.addEventListener("pointerup", endPointReachSlide);
   window.addEventListener("pointercancel", endPointReachSlide);
   pointReachInput.addEventListener("input", () => {
-    state.pointReach = readPointReach(pointReachInput.value);
     if (pointReachSliding || document.activeElement === pointReachInput) {
       paintPointReachLive();
       return;
     }
-    commit();
+    finishPointReach();
   });
   pointReachInput.addEventListener("change", () => {
-    pointReachSliding = false;
-    commit();
+    finishPointReach();
   });
   windowedPointsInput.addEventListener("change", () => {
     state.windowedPoints = windowedPointsInput.checked;
@@ -634,23 +637,51 @@ function applyState(next) {
 
 function queuePointReachPaint() {
   if (pointReachPaintQueued) return;
-  pointReachPaintQueued = requestAnimationFrame(() => {
+  pointReachPaintQueued = window.setTimeout(() => {
     pointReachPaintQueued = 0;
-    drawCue();
-  });
+    const reach = readPointReach(state.pointReach);
+    if (pointReachPainted !== reach) {
+      drawCue();
+      pointReachPainted = reach;
+    }
+    if (readPointReach(state.pointReach) !== pointReachPainted) queuePointReachPaint();
+  }, 0);
 }
 
 function paintPointReachLive() {
-  state.pointReach = readPointReach(pointReachInput.value);
-  pointReachOut.textContent = `${state.pointReach} in`;
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+  const reach = readPointReach(pointReachInput.value);
+  const label = `${reach} in`;
+  if (state.pointReach === reach && pointReachOut.textContent === label) {
+    if (pointReachPainted !== reach) queuePointReachPaint();
+    return;
+  }
+  state.pointReach = reach;
+  pointReachOut.textContent = label;
+  lastItems = lineItems(state);
+  renderSpec(lastItems);
   queuePointReachPaint();
 }
 
 function endPointReachSlide() {
   if (!pointReachSliding) return;
+  finishPointReach();
+}
+
+function cancelPointReachPaint() {
+  if (!pointReachPaintQueued) return;
+  window.clearTimeout(pointReachPaintQueued);
+  pointReachPaintQueued = 0;
+}
+
+function finishPointReach() {
   pointReachSliding = false;
-  commit();
+  cancelPointReachPaint();
+  const reach = readPointReach(pointReachInput.value);
+  if (pointReachInput.value !== String(reach)) pointReachInput.value = String(reach);
+  state.pointReach = reach;
+  pointReachOut.textContent = `${reach} in`;
+  if (pointReachCommitted === reach && pointReachPainted === reach) return;
+  commit(pointReachPainted === reach);
 }
 
 function commitName() {
@@ -664,7 +695,7 @@ function commitName() {
   localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
 }
 
-function commit() {
+function commit(skipCueDraw) {
   state = normalize(state);
   if (state.wrap === "leather" || state.wrap === "linen") {
     if (appliedInlays.handle) {
@@ -700,7 +731,13 @@ function commit() {
   syncSleeveLengthSlider();
   syncSleeveInlaySliders();
   paintSelection();
-  drawCue();
+  if (!skipCueDraw) {
+    drawCue();
+    pointReachPainted = state.pointReach;
+  } else {
+    pointReachPainted = state.pointReach;
+  }
+  pointReachCommitted = state.pointReach;
   lastItems = lineItems(state);
   renderSpec(lastItems);
   lockPageTitle();
