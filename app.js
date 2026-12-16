@@ -67,6 +67,10 @@ let pointReachSliding = false;
 let pointReachPaintQueued = 0;
 let pointReachPainted = null;
 let pointReachCommitted = null;
+let sleeveSliderSliding = "";
+let sleeveSliderPaintQueued = 0;
+let sleeveSliderPainted = null;
+let sleeveSliderCommitted = null;
 let renderScene = null;
 let renderPpi = 48;
 let renderFitPpi = 48;
@@ -215,18 +219,11 @@ function init() {
     if (state.bridgedVeneers) state.windowedPoints = false;
     commit();
   });
-  sleeveInlayWidthInput.addEventListener("input", () => {
-    state.sleeveInlayWidth = Number(sleeveInlayWidthInput.value);
-    commit();
-  });
-  sleeveInlayLengthInput.addEventListener("input", () => {
-    state.sleeveInlayLength = Number(sleeveInlayLengthInput.value);
-    commit();
-  });
-  sleeveLengthInput.addEventListener("input", () => {
-    state.sleeveLength = Number(sleeveLengthInput.value);
-    commit();
-  });
+  bindSleeveSlider(sleeveLengthInput, "length");
+  bindSleeveSlider(sleeveInlayWidthInput, "width");
+  bindSleeveSlider(sleeveInlayLengthInput, "inlayLength");
+  window.addEventListener("pointerup", endSleeveSliderSlide);
+  window.addEventListener("pointercancel", endSleeveSliderSlide);
   document.getElementById("copy-spec").addEventListener("click", copySpec);
   document.getElementById("submit-design").addEventListener("click", submitDesign);
   document.getElementById("save-cue").addEventListener("click", saveCueFile);
@@ -684,6 +681,79 @@ function finishPointReach() {
   commit(pointReachPainted === reach);
 }
 
+function sleeveSizeKey() {
+  return `${state.sleeveLength}|${state.sleeveInlayWidth}|${state.sleeveInlayLength}`;
+}
+
+function bindSleeveSlider(input, kind) {
+  input.addEventListener("pointerdown", () => {
+    sleeveSliderSliding = kind;
+  });
+  input.addEventListener("input", () => {
+    if (sleeveSliderSliding === kind || document.activeElement === input) {
+      paintSleeveSliderLive(kind);
+      return;
+    }
+    finishSleeveSlider();
+  });
+  input.addEventListener("change", () => {
+    finishSleeveSlider();
+  });
+}
+
+function paintSleeveSliderLive(kind) {
+  if (kind === "length") state.sleeveLength = Number(sleeveLengthInput.value);
+  if (kind === "width") state.sleeveInlayWidth = Number(sleeveInlayWidthInput.value);
+  if (kind === "inlayLength") state.sleeveInlayLength = Number(sleeveInlayLengthInput.value);
+  state.sleeveLength = readSleeveLength(state);
+  state.sleeveInlayLength = readSleeveInlayLength(state);
+  state.sleeveInlayWidth = readSleeveInlayWidth(state);
+  syncSleeveLengthSlider();
+  syncSleeveInlaySliders();
+  lastItems = lineItems(state);
+  renderSpec(lastItems);
+  queueSleeveSliderPaint();
+}
+
+function queueSleeveSliderPaint() {
+  if (sleeveSliderPaintQueued) return;
+  sleeveSliderPaintQueued = window.setTimeout(() => {
+    sleeveSliderPaintQueued = 0;
+    const key = sleeveSizeKey();
+    if (sleeveSliderPainted !== key) {
+      drawCue();
+      sleeveSliderPainted = key;
+    }
+    if (sleeveSizeKey() !== sleeveSliderPainted) queueSleeveSliderPaint();
+  }, 0);
+}
+
+function cancelSleeveSliderPaint() {
+  if (!sleeveSliderPaintQueued) return;
+  window.clearTimeout(sleeveSliderPaintQueued);
+  sleeveSliderPaintQueued = 0;
+}
+
+function endSleeveSliderSlide() {
+  if (!sleeveSliderSliding) return;
+  finishSleeveSlider();
+}
+
+function finishSleeveSlider() {
+  sleeveSliderSliding = "";
+  cancelSleeveSliderPaint();
+  state.sleeveLength = readSleeveLength(state);
+  state.sleeveInlayLength = readSleeveInlayLength(state);
+  state.sleeveInlayWidth = readSleeveInlayWidth(state);
+  const key = sleeveSizeKey();
+  if (sleeveSliderCommitted === key && sleeveSliderPainted === key) {
+    syncSleeveLengthSlider();
+    syncSleeveInlaySliders();
+    return;
+  }
+  commit(sleeveSliderPainted === key);
+}
+
 function commitName() {
   state.name = String(state.name || "").slice(0, 40);
   if (nameInput.value !== state.name) nameInput.value = state.name;
@@ -734,10 +804,13 @@ function commit(skipCueDraw) {
   if (!skipCueDraw) {
     drawCue();
     pointReachPainted = state.pointReach;
+    sleeveSliderPainted = sleeveSizeKey();
   } else {
     pointReachPainted = state.pointReach;
+    sleeveSliderPainted = sleeveSizeKey();
   }
   pointReachCommitted = state.pointReach;
+  sleeveSliderCommitted = sleeveSizeKey();
   lastItems = lineItems(state);
   renderSpec(lastItems);
   lockPageTitle();
@@ -983,7 +1056,9 @@ function syncSleeveLengthSlider() {
   const maxLength = Math.floor(maxSleeveLength(state) * 100) / 100;
   sleeveLengthInput.min = String(MIN_SLEEVE_IN);
   sleeveLengthInput.max = String(maxLength);
-  sleeveLengthInput.value = String(state.sleeveLength);
+  if (sleeveSliderSliding !== "length" && document.activeElement !== sleeveLengthInput) {
+    sleeveLengthInput.value = String(state.sleeveLength);
+  }
   sleeveLengthOut.textContent = `${formatInches(state.sleeveLength)} in`;
 }
 
@@ -1008,11 +1083,15 @@ function syncSleeveInlaySliders() {
   const maxWidth = sleeveInlayMaxWidth(state, state.sleeveInlayLength);
   sleeveInlayLengthInput.min = String(Math.min(MIN_INLAY_LENGTH_IN, maxLength));
   sleeveInlayLengthInput.max = String(maxLength);
-  sleeveInlayLengthInput.value = String(state.sleeveInlayLength);
+  if (sleeveSliderSliding !== "inlayLength" && document.activeElement !== sleeveInlayLengthInput) {
+    sleeveInlayLengthInput.value = String(state.sleeveInlayLength);
+  }
   sleeveInlayLengthOut.textContent = `${formatInches(state.sleeveInlayLength)} in`;
   sleeveInlayWidthInput.min = String(MIN_INLAY_WIDTH_IN);
   sleeveInlayWidthInput.max = String(maxWidth);
-  sleeveInlayWidthInput.value = String(state.sleeveInlayWidth);
+  if (sleeveSliderSliding !== "width" && document.activeElement !== sleeveInlayWidthInput) {
+    sleeveInlayWidthInput.value = String(state.sleeveInlayWidth);
+  }
   sleeveInlayWidthOut.textContent = `${formatInches(state.sleeveInlayWidth)} in`;
 }
 
