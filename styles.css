@@ -624,6 +624,59 @@ select[data-choice]:disabled { opacity: 0.45; }
   opacity: 0.45;
 }
 
+.point-length {
+  grid-template-columns: 1fr;
+}
+
+.point-length output {
+  justify-self: end;
+}
+
+.point-length-scale {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  width: calc(100% - 16px);
+  margin: -2px 8px 0;
+  color: var(--muted);
+  font-size: 0.72rem;
+  line-height: 1;
+}
+
+.point-length-scale span,
+.point-length-scale i {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  font-style: normal;
+}
+
+.point-length-scale i {
+  width: 0;
+}
+
+.point-length-scale span:first-child {
+  align-items: flex-start;
+}
+
+.point-length-scale span:last-child {
+  align-items: flex-end;
+}
+
+.point-length-scale span::before,
+.point-length-scale i::before {
+  content: "";
+  width: 1px;
+  height: 6px;
+  margin-bottom: 3px;
+  background: currentColor;
+}
+
+.point-length-scale i::before {
+  height: 5px;
+  margin-bottom: 0;
+}
+
 .spec {
   min-width: 0;
   min-height: 0;

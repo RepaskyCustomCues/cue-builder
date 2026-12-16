@@ -6,7 +6,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Repasky Custom Cues Cue Forge</title>
   <script>document.title = "Repasky Custom Cues Cue Forge";</script>
-  <link rel="stylesheet" href="styles.css?v=45">
+  <link rel="stylesheet" href="styles.css?v=46">
 </head>
 <body>
   <header class="page-header">
@@ -40,13 +40,27 @@
             <input id="bridged-veneers" type="checkbox">
             <span id="bridged-veneers-label">Bridged veneers — +$50 per bridge</span>
           </label>
-          <h2 class="subhead">Distance from the handle</h2>
-          <p class="help">The points start at the end of the handle and stop this far past it, including the veneers.</p>
+          <h2 class="subhead">Point length (Inches)</h2>
           <p id="point-reach-hint" class="note" hidden>Pick a point style to set where the points stop.</p>
-          <label class="weight" id="point-reach-label">
-            <span>Stop</span>
+          <label class="weight point-length" id="point-reach-label">
             <output id="point-reach-out" for="point-reach"></output>
-            <input id="point-reach" type="range" min="5" max="10" step="1" value="7">
+            <input id="point-reach" type="range" min="5" max="10" step="1" value="7" list="point-reach-ticks" aria-label="Point length in inches">
+            <datalist id="point-reach-ticks">
+              <option value="5"></option>
+              <option value="6"></option>
+              <option value="7"></option>
+              <option value="8"></option>
+              <option value="9"></option>
+              <option value="10"></option>
+            </datalist>
+            <span class="point-length-scale" aria-hidden="true">
+              <span>5</span>
+              <i></i>
+              <i></i>
+              <i></i>
+              <i></i>
+              <span>10</span>
+            </span>
           </label>
           <h2 class="subhead">Other point material</h2>
           <p id="point-hint" class="note" hidden>Pick a point style on the forearm or the butt. Woods are under the cue.</p>
