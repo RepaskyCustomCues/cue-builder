@@ -63,6 +63,8 @@ let selectedWood = null;
 let shaftShown = false;
 let woodLayout = null;
 let liveDecorativeSpecs = [];
+let pointReachSliding = false;
+let pointReachPaintQueued = 0;
 let renderScene = null;
 let renderPpi = 48;
 let renderFitPpi = 48;
@@ -183,8 +185,21 @@ function init() {
     state.weight = readWeight(weightInput.value);
     commit();
   });
+  pointReachInput.addEventListener("pointerdown", () => {
+    pointReachSliding = true;
+  });
+  window.addEventListener("pointerup", endPointReachSlide);
+  window.addEventListener("pointercancel", endPointReachSlide);
   pointReachInput.addEventListener("input", () => {
     state.pointReach = readPointReach(pointReachInput.value);
+    if (pointReachSliding || document.activeElement === pointReachInput) {
+      paintPointReachLive();
+      return;
+    }
+    commit();
+  });
+  pointReachInput.addEventListener("change", () => {
+    pointReachSliding = false;
     commit();
   });
   windowedPointsInput.addEventListener("change", () => {
@@ -617,6 +632,27 @@ function applyState(next) {
   commit();
 }
 
+function queuePointReachPaint() {
+  if (pointReachPaintQueued) return;
+  pointReachPaintQueued = requestAnimationFrame(() => {
+    pointReachPaintQueued = 0;
+    drawCue();
+  });
+}
+
+function paintPointReachLive() {
+  state.pointReach = readPointReach(pointReachInput.value);
+  pointReachOut.textContent = `${state.pointReach} in`;
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+  queuePointReachPaint();
+}
+
+function endPointReachSlide() {
+  if (!pointReachSliding) return;
+  pointReachSliding = false;
+  commit();
+}
+
 function commitName() {
   state.name = String(state.name || "").slice(0, 40);
   if (nameInput.value !== state.name) nameInput.value = state.name;
@@ -652,7 +688,9 @@ function commit() {
   if (nameInput.value !== state.name) nameInput.value = state.name;
   weightInput.value = String(state.weight);
   weightOut.textContent = `${formatOz(state.weight)} oz`;
-  pointReachInput.value = String(state.pointReach);
+  if (!pointReachSliding && document.activeElement !== pointReachInput) {
+    pointReachInput.value = String(state.pointReach);
+  }
   pointReachOut.textContent = `${state.pointReach} in`;
   windowedPointsInput.checked = Boolean(state.windowedPoints);
   bridgedVeneersInput.checked = Boolean(state.bridgedVeneers);
