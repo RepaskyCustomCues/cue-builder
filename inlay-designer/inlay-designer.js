@@ -26,6 +26,8 @@ const design = loadDesign();
 const history = [];
 let lastSnapshot = "";
 let restoring = false;
+let alongSliding = false;
+let alongPaintQueued = 0;
 const SectionView = window.createCueView
   ? window.createCueView(document.getElementById("view-section"))
   : null;
@@ -699,12 +701,21 @@ function bindControls() {
     stack.selectedId = id;
     publish();
   });
-  const applyAlongInput = (input) => {
+  const applyAlongInput = (input, live) => {
     const index = Number(input.dataset.alongStack);
     const feature = activeFeature();
     if (!Number.isInteger(index) || !feature.stacks[index]) return;
     feature.selected = index;
     feature.stacks[index].along = clampNum(input.value, 0, 100, 50) / 100;
+    if (live) {
+      paintAlongLive(index);
+      return;
+    }
+    publish();
+  };
+  const endAlongSlide = () => {
+    if (!alongSliding) return;
+    alongSliding = false;
     publish();
   };
   const applyGapInput = (input) => {
@@ -728,14 +739,20 @@ function bindControls() {
     }
     publish();
   };
+  stackList.addEventListener("pointerdown", (event) => {
+    if (event.target.closest("[data-along-stack]")) alongSliding = true;
+  });
+  window.addEventListener("pointerup", endAlongSlide);
+  window.addEventListener("pointercancel", endAlongSlide);
   stackList.addEventListener("input", (event) => {
     const along = event.target.closest("[data-along-stack]");
-    if (along) applyAlongInput(along);
+    if (along) applyAlongInput(along, alongSliding || document.activeElement === along);
   });
   stackList.addEventListener("change", (event) => {
     const along = event.target.closest("[data-along-stack]");
     if (along) {
-      applyAlongInput(along);
+      alongSliding = false;
+      applyAlongInput(along, false);
       return;
     }
     const gap = event.target.closest("[data-gap-index]");
@@ -1305,13 +1322,30 @@ function snapshot() {
   return JSON.stringify(design);
 }
 
+function queueAlongPaint() {
+  if (alongPaintQueued) return;
+  alongPaintQueued = requestAnimationFrame(() => {
+    alongPaintQueued = 0;
+    paintView();
+  });
+}
+
+function paintAlongLive(index) {
+  fitPattern(design.section);
+  const stack = activeFeature().stacks[index] || activeStack();
+  const output = stackList.querySelector(`[data-along-out="${index}"]`);
+  if (output) output.textContent = alongLabel(stack.along || 0.5);
+  localStorage.setItem(STORAGE_KEY, snapshot());
+  queueAlongPaint();
+}
+
 function publish() {
   const cue = cueContext();
   if (design.section === "handle" && wrapBlocksHandle()) design.section = "sleeve";
   if (!SECTIONS.includes(design.section)) design.section = "sleeve";
   fitPattern(design.section);
   const current = snapshot();
-  if (!restoring && lastSnapshot && lastSnapshot !== current) {
+  if (!restoring && !alongSliding && lastSnapshot && lastSnapshot !== current) {
     history.push(lastSnapshot);
     if (history.length > 40) history.shift();
   }
@@ -1331,7 +1365,7 @@ function publish() {
   }
   document.getElementById("section-note").textContent = sectionNoteFor(design.section);
   document.getElementById("view-caption").textContent = `${SECTION_LABELS[design.section]} · 3D`;
-  drawStack();
+  if (!alongSliding) drawStack();
 
   const hasPattern = Boolean(pattern);
   const stack = activeStack();
