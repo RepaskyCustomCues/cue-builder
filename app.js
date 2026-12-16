@@ -8,6 +8,7 @@ const STATE_KEYS = [
   "joint", "jointEnd", "shaft", "shaftLength", "taper", "ferrule", "tip", "tipBrand", "tipSize", "weight",
 ];
 
+const PAGE_TITLE = "Repasky Custom Cues Cue Forge";
 const STORAGE_KEY = "cuebuilder.v1";
 const RING_DESIGN_KEY = "cuebuilder.applied-ring";
 const INLAY_DESIGN_KEY = "cuebuilder.applied-inlay";
@@ -109,6 +110,14 @@ const sleeveInlayLengthInput = document.getElementById("sleeve-inlay-length");
 const sleeveInlayLengthOut = document.getElementById("sleeve-inlay-length-out");
 const sleeveLengthInput = document.getElementById("sleeve-length");
 const sleeveLengthOut = document.getElementById("sleeve-length-out");
+
+function lockPageTitle() {
+  document.title = PAGE_TITLE;
+}
+
+lockPageTitle();
+window.addEventListener("pageshow", lockPageTitle);
+window.addEventListener("load", lockPageTitle);
 
 init();
 
@@ -645,6 +654,7 @@ function commit() {
   drawCue();
   lastItems = lineItems(state);
   renderSpec(lastItems);
+  lockPageTitle();
   localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
   writeHash();
 }
