@@ -177,7 +177,7 @@ function init() {
   document.getElementById("opt-preset").addEventListener("click", onPreset);
   nameInput.addEventListener("input", () => {
     state.name = nameInput.value;
-    commit();
+    commitName();
   });
   weightInput.addEventListener("input", () => {
     state.weight = readWeight(weightInput.value);
@@ -615,6 +615,17 @@ function applyState(next) {
   buttCapRenderedFor = null;
   jointEndRenderedFor = null;
   commit();
+}
+
+function commitName() {
+  state.name = String(state.name || "").slice(0, 40);
+  if (nameInput.value !== state.name) nameInput.value = state.name;
+  document.getElementById("cue").setAttribute("aria-label", cueAriaLabel());
+  document.getElementById("bar-name").textContent = state.name || "Untitled cue";
+  document.getElementById("summary-live").textContent =
+    `${state.name}. Estimate ${document.getElementById("estimate").textContent}.`;
+  lockPageTitle();
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
 }
 
 function commit() {
