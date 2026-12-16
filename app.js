@@ -663,11 +663,28 @@ function blankState() {
   return Object.assign({}, catalog.presets[0].state);
 }
 
+function savedCueName() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "null");
+    if (saved && typeof saved.name === "string" && saved.name.trim()) return saved.name;
+  } catch (error) {
+    /* A missing or broken save leaves the starter name in place. */
+  }
+  return "";
+}
+
 function loadState() {
   absorbRingDesign();
   absorbInlayDesign();
   const fromHash = readHash();
-  if (fromHash) return normalize(fromHash);
+  if (fromHash) {
+    const hash = new URLSearchParams(location.hash.replace(/^#/, ""));
+    if (!hash.has("name")) {
+      const name = savedCueName();
+      if (name) fromHash.name = name;
+    }
+    return normalize(fromHash);
+  }
   try {
     const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "null");
     if (saved && typeof saved === "object") {
@@ -702,7 +719,10 @@ function readHash() {
 
 function writeHash() {
   const params = new URLSearchParams();
-  for (const key of STATE_KEYS) params.set(key, String(state[key]));
+  for (const key of STATE_KEYS) {
+    if (key === "name") continue;
+    params.set(key, String(state[key]));
+  }
   history.replaceState(null, "", `#${params.toString()}`);
 }
 
