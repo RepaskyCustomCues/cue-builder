@@ -2012,7 +2012,7 @@ async function buildPrintPdf() {
   const spec = document.getElementById("spec").cloneNode(true);
   const name = spec.querySelector("#cue-name");
   if (name) name.value = state.name || "";
-  spec.querySelectorAll(".actions, #submit-note").forEach((node) => node.remove());
+  spec.querySelectorAll(".actions, #submit-note, .cue-file-actions").forEach((node) => node.remove());
   const ringSheet = spec.querySelector("#ring-design-sheet");
   if (ringSheet) {
     ringSheet.hidden = false;

@@ -6,7 +6,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Repasky Custom Cues Cue Forge</title>
   <script>document.title = "Repasky Custom Cues Cue Forge";</script>
-  <link rel="stylesheet" href="styles.css?v=46">
+  <link rel="stylesheet" href="styles.css?v=48">
 </head>
 <body>
   <header class="page-header">
@@ -207,11 +207,6 @@
         <div class="stage-model">
           <div class="stage-tools">
             <div class="stage-tools-start">
-              <div class="view-tools" role="group" aria-label="Cue file">
-                <button type="button" id="save-cue">Save Cue</button>
-                <button type="button" id="open-cue">Open Cue</button>
-                <input id="open-cue-file" type="file" accept=".RCF,.rcf,application/json" hidden>
-              </div>
               <div class="view-tools" role="group" aria-label="Cue view">
                 <button type="button" data-view="top" aria-pressed="false">Top</button>
                 <button type="button" data-view="right" aria-pressed="false">Right</button>
@@ -267,9 +262,17 @@
           <p><span>Phone</span> <strong id="contact-sheet-phone"></strong></p>
           <p><span>Email</span> <strong id="contact-sheet-email"></strong></p>
         </div>
-        <label class="name-label" for="cue-name">Cue name
+        <div class="name-block">
+          <div class="name-head">
+            <label for="cue-name">Cue name</label>
+            <div class="cue-file-actions" role="group" aria-label="Cue file">
+              <button type="button" id="save-cue">Save Cue</button>
+              <button type="button" id="open-cue">Open Cue</button>
+              <input id="open-cue-file" type="file" accept=".RCF,.rcf,application/json" hidden>
+            </div>
+          </div>
           <input id="cue-name" maxlength="40" autocomplete="off">
-        </label>
+        </div>
         <p id="playing" class="playing"></p>
         <ul id="lines" class="lines"></ul>
         <section id="ring-design-sheet" class="ring-design-sheet" hidden>
@@ -354,7 +357,7 @@
   <script src="cue3d.js?v=43"></script>
   <script src="logo-mark.js?v=2"></script>
   <script src="html2pdf.bundle.min.js?v=2"></script>
-  <script src="app.js?v=139"></script>
+  <script src="app.js?v=140"></script>
   <script>document.title = "Repasky Custom Cues Cue Forge";</script>
 </body>
 </html>
