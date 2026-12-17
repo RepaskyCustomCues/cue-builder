@@ -348,8 +348,9 @@ button[aria-pressed="true"] {
   cursor: default;
 }
 
-.layer-size input {
-  width: 4.5rem;
+.layer-size input,
+.layer-size select {
+  width: 4.75rem;
   min-width: 0;
   margin: 0;
   padding: 2px 4px;

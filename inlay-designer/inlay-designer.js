@@ -284,6 +284,10 @@ function nearest(value, choices, fallback) {
   return choices.reduce((best, size) => (Math.abs(size - target) < Math.abs(best - target) ? size : best));
 }
 
+function dotSizeLabel(size) {
+  return `.${String(Number(size)).slice(2)}"`;
+}
+
 function activeStack() {
   const feature = activeFeature();
   return feature.stacks[feature.selected];
@@ -1142,12 +1146,19 @@ function sizeField(item, index, sectionId) {
     input.setAttribute("aria-label", `Strip length in inches for inlay ${index + 1}`);
   } else {
     caption.textContent = "Diameter (inches)";
-    input.dataset.sizeKind = "diameter";
-    input.min = String(DOT_DIAMETERS[0]);
-    input.max = String(DOT_DIAMETERS[DOT_DIAMETERS.length - 1]);
-    input.step = "0.001";
-    input.value = Number(item.diameter).toFixed(3);
-    input.setAttribute("aria-label", `Dot diameter in inches for inlay ${index + 1}`);
+    const select = document.createElement("select");
+    select.dataset.sizeId = String(item.id);
+    select.dataset.sizeKind = "diameter";
+    select.setAttribute("aria-label", `Dot diameter in inches for inlay ${index + 1}`);
+    for (const size of DOT_DIAMETERS) {
+      const option = document.createElement("option");
+      option.value = size.toFixed(3);
+      option.textContent = dotSizeLabel(size);
+      select.append(option);
+    }
+    select.value = nearest(Number(item.diameter), DOT_DIAMETERS, 0.078).toFixed(3);
+    label.append(caption, select);
+    return label;
   }
   label.append(caption, input);
   return label;
@@ -1309,7 +1320,7 @@ function drawStack() {
   } else if (activeSizeId != null) {
     const next = stackList.querySelector(`[data-size-id="${activeSizeId}"]`);
     if (next) {
-      if (activeSizeValue != null) next.value = activeSizeValue;
+      if (activeSizeValue != null && next.tagName !== "SELECT") next.value = activeSizeValue;
       next.focus();
       if (typeof next.selectionStart === "number") {
         const cursor = activeSizeValue == null ? next.value.length : activeSizeValue.length;
@@ -1417,7 +1428,7 @@ function publish() {
   const stackTotal = activeFeature().stacks.length;
   const stackLabel = stackTotal > 1 ? ` · stack ${activeFeature().selected + 1} of ${stackTotal}` : "";
   document.getElementById("pattern-note").textContent = pattern.shape === "round"
-    ? `Selected: round ${pattern.diameter.toFixed(3)} in · ${pattern.count} around · ${material.name}${stackCount > 1 ? ` · ${stackCount} in stack` : ""}${stackLabel}`
+    ? `Selected: round ${dotSizeLabel(pattern.diameter)} · ${pattern.count} around · ${material.name}${stackCount > 1 ? ` · ${stackCount} in stack` : ""}${stackLabel}`
     : `Selected: strip ${pattern.length.toFixed(2)} × ${STRIP_WIDTH.toFixed(2)} in · ${pattern.count} around · ${material.name}${stackCount > 1 ? ` · ${stackCount} in stack` : ""}${stackLabel}`;
 
   localStorage.setItem(STORAGE_KEY, current);
