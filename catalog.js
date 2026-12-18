@@ -23,6 +23,28 @@ window.CUE_CATALOG = {
     { id: "cocobolo", name: "Cocobolo", price: 95, fill: "#7a2e22", grain: "streak", photo: "woods/cocobolo.png" },
     { id: "ebony", name: "Ebony", price: 130, fill: "#221c19", grain: "straight", photo: "woods/ebony.png" },
     { id: "purpleheart", name: "Purpleheart", price: 85, fill: "#6d3a62", grain: "straight", photo: "woods/purpleheart.png" },
+    { id: "golden-nanmu", name: "Golden Nanmu", price: 95, fill: "#d2ad62", grain: "straight" },
+    { id: "aboyna-burl", name: "Aboyna Burl", price: 180, fill: "#a85a28", grain: "eyes" },
+    { id: "thuya-burl", name: "Thuya Burl", price: 165, fill: "#8f5a2e", grain: "eyes" },
+    { id: "zebrawood", name: "Zebrawood", price: 85, fill: "#c9a36a", grain: "streak" },
+    { id: "mahogany", name: "Mahogany", price: 50, fill: "#7a3b28", grain: "straight" },
+    { id: "lacewood", name: "Lacewood", price: 80, fill: "#c48a52", grain: "eyes" },
+    { id: "beeswing-narra", name: "Beeswing Narra", price: 115, fill: "#b45a32", grain: "curly" },
+    { id: "custom", name: "Custom", price: 200, fill: "#c4a574", grain: "straight" },
+  ],
+  /* Shade choices for Custom wood. The fill drives the drawing; the name is entered by the builder. */
+  woodShades: [
+    { id: "light-maple", name: "Light maple", fill: "#f3e6c8" },
+    { id: "golden", name: "Golden", fill: "#d4a85a" },
+    { id: "amber", name: "Amber", fill: "#c4873a" },
+    { id: "honey", name: "Honey", fill: "#b87333" },
+    { id: "medium-brown", name: "Medium brown", fill: "#8b5a2b" },
+    { id: "walnut-brown", name: "Walnut brown", fill: "#6b4423" },
+    { id: "mahogany", name: "Mahogany", fill: "#7a2e22" },
+    { id: "rosewood", name: "Rosewood", fill: "#5c2218" },
+    { id: "ebony", name: "Near black", fill: "#221c19" },
+    { id: "olive", name: "Olive", fill: "#6b6b3a" },
+    { id: "grey", name: "Grey wood", fill: "#8a8070" },
   ],
   /* endIn is the bumper diameter in inches. The joint is always 0.842 in. */
   buttProfiles: [

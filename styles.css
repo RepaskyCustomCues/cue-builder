@@ -1101,14 +1101,43 @@ select[data-choice]:disabled { opacity: 0.45; }
   color: var(--ink);
 }
 
-#epoxy-dialog {
+#epoxy-dialog,
+#custom-wood-dialog {
   padding: 16px;
   border: 1px solid var(--line);
   background: var(--card);
   color: var(--ink);
 }
 
-#epoxy-dialog::backdrop { background: rgba(36, 28, 21, 0.35); }
+#epoxy-dialog::backdrop,
+#custom-wood-dialog::backdrop { background: rgba(36, 28, 21, 0.35); }
+
+#custom-wood-dialog {
+  width: min(360px, 92vw);
+}
+
+#custom-wood-dialog .name-label {
+  margin-bottom: 12px;
+}
+
+#custom-wood-dialog select,
+#custom-wood-dialog input {
+  width: 100%;
+  padding: 8px;
+  border: 1px solid var(--line);
+  background: #fff;
+  color: var(--ink);
+  font: inherit;
+}
+
+#custom-wood-done {
+  padding: 8px 12px;
+  border: 0;
+  background: var(--ink);
+  color: var(--paper);
+  font: inherit;
+  cursor: pointer;
+}
 
 .epoxy-title {
   margin: 0 0 12px;
@@ -1239,6 +1268,8 @@ select[data-choice]:disabled { opacity: 0.45; }
   #render-dialog,
   #ring-design-dialog,
   #contact-dialog,
+  #epoxy-dialog,
+  #custom-wood-dialog,
   .actions,
   .cue-file-actions { display: none !important; }
   .stage {

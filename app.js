@@ -6,6 +6,7 @@
 const STATE_KEYS = [
   "name", "butt", "buttProfile", "buttCap", "capWood", "sleeveLength", "sleevePoints", "sleeveInlayWidth", "sleeveInlayLength", "sleevePointWood", "buttRing", "sleeveRing", "wrap", "wrapColor", "handleWood", "aJointRing", "points", "windowedPoints", "bridgedVeneers", "pointWood", "epoxyColor", "pointReach", "veneers", "veneer1", "veneer2", "veneer3", "rings", "shaftRing",
   "joint", "jointEnd", "shaft", "shaftLength", "taper", "ferrule", "tip", "tipBrand", "tipSize", "weight",
+  "customWoodShade", "customWoodName",
 ];
 
 const PAGE_TITLE = "Repasky Custom Cues Cue Forge";
@@ -252,6 +253,15 @@ function init() {
     document.getElementById("epoxy-dialog").close();
     commit();
   });
+  document.getElementById("custom-wood-shade").addEventListener("change", onCustomWoodShade);
+  document.getElementById("custom-wood-name").addEventListener("input", onCustomWoodName);
+  document.getElementById("custom-wood-done").addEventListener("click", () => {
+    document.getElementById("custom-wood-dialog").close();
+  });
+  document.getElementById("custom-wood-dialog").addEventListener("close", () => {
+    finishCustomWood();
+    commit();
+  });
   window.addEventListener("pagehide", flushHashWrite);
   window.addEventListener("beforeunload", flushHashWrite);
   document.querySelector(".legend").addEventListener("click", onGoto);
@@ -383,6 +393,56 @@ function openEpoxyPicker() {
   }
 }
 
+function onCustomWoodShade(event) {
+  state.customWoodShade = keep(catalog.woodShades, event.target.value, "golden");
+  renderWoodPalette();
+  lastItems = lineItems(state);
+  renderSpec(lastItems);
+  scheduleCuePaint();
+  scheduleHashWrite();
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+}
+
+function onCustomWoodName(event) {
+  state.customWoodName = String(event.target.value || "").slice(0, 40);
+  lastItems = lineItems(state);
+  renderSpec(lastItems);
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+}
+
+function finishCustomWood() {
+  const shade = document.getElementById("custom-wood-shade");
+  const name = document.getElementById("custom-wood-name");
+  state.customWoodShade = keep(catalog.woodShades, shade.value, "golden");
+  state.customWoodName = String(name.value || "").trim().slice(0, 40);
+  if (name.value !== state.customWoodName) name.value = state.customWoodName;
+}
+
+function openCustomWoodPicker() {
+  const dialog = document.getElementById("custom-wood-dialog");
+  const shade = document.getElementById("custom-wood-shade");
+  const name = document.getElementById("custom-wood-name");
+  shade.replaceChildren(...catalog.woodShades.map((item) => {
+    const option = document.createElement("option");
+    option.value = item.id;
+    option.textContent = item.name;
+    return option;
+  }));
+  shade.value = state.customWoodShade;
+  name.value = state.customWoodName || "";
+  if (!dialog.open) dialog.showModal();
+  name.focus();
+  name.select();
+}
+
+function woodEntry(id) {
+  const wood = find(catalog.woods, id);
+  if (wood.id !== "custom") return wood;
+  const shade = find(catalog.woodShades, state.customWoodShade);
+  const name = String(state.customWoodName || "").trim() || "Custom wood";
+  return Object.assign({}, wood, { name, fill: shade.fill });
+}
+
 function readHex(value) {
   const hex = String(value || "").trim();
   return /^#[0-9a-fA-F]{6}$/.test(hex) ? hex.toLowerCase() : "#3e8f86";
@@ -456,8 +516,10 @@ function bindWoodDrop() {
     const place = placeUnderCursor(event.clientX, event.clientY);
     canvas.classList.remove("is-wood-hot");
     if (place) {
+      const woodId = draggedWood.id;
       place.apply();
       commit();
+      if (woodId === "custom") openCustomWoodPicker();
     } else {
       endWoodDrag();
     }
@@ -487,9 +549,12 @@ function bindWoodTap() {
     const place = placeUnderCursor(origin.x, origin.y, selectedWood);
     const caption = document.getElementById("stage-caption");
     if (place) {
+      const woodId = selectedWood.id;
+      const woodName = selectedWood.name;
       place.apply();
       commit();
-      caption.textContent = `${selectedWood.name} applied. Tap the cue again, or tap the wood to finish.`;
+      caption.textContent = `${woodName} applied. Tap the cue again, or tap the wood to finish.`;
+      if (woodId === "custom") openCustomWoodPicker();
     } else {
       caption.textContent = "That wood does not go on this part of the cue.";
     }
@@ -781,7 +846,7 @@ function commitName() {
 function cueVisualKey() {
   const visual = {};
   for (const key of STATE_KEYS) {
-    if (key === "name" || key === "weight" || key === "tipBrand") continue;
+    if (key === "name" || key === "weight" || key === "tipBrand" || key === "customWoodName") continue;
     visual[key] = state[key];
   }
   return JSON.stringify({
@@ -946,6 +1011,8 @@ function normalize(input) {
   next.buttCap = keep(catalog.buttCaps, next.buttCap, "wood");
   if (input.capWood == null || input.capWood === "") next.capWood = next.butt;
   next.capWood = keep(catalog.woods, next.capWood, next.butt);
+  next.customWoodShade = keep(catalog.woodShades, next.customWoodShade, "golden");
+  next.customWoodName = String(next.customWoodName || "").trim().slice(0, 40);
   next.buttRing = keep(catalog.rings, next.buttRing, "none");
   next.sleeveRing = keep(catalog.rings, next.sleeveRing, "none");
   next.wrap = keep(catalog.wraps, next.wrap, "linen");
@@ -1168,7 +1235,7 @@ function money(amount) {
    The forearm and butt are one blank: $250 in hard maple, plus that wood's price for any other wood.
    Weight inside the included band does not add a charge. */
 function lineItems(current, standardRings) {
-  const butt = find(catalog.woods, current.butt);
+  const butt = woodEntry(current.butt);
   const profile = find(catalog.buttProfiles, current.buttProfile);
   const cap = find(catalog.buttCaps, current.buttCap);
   const wrap = find(catalog.wraps, current.wrap);
@@ -1184,7 +1251,7 @@ function lineItems(current, standardRings) {
   const taper = find(catalog.tapers, current.taper);
   const ferrule = find(catalog.ferrules, current.ferrule);
   const tip = find(catalog.tips, current.tip);
-  const capWood = find(catalog.woods, current.capWood);
+  const capWood = woodEntry(current.capWood);
   const items = [
     { label: `Forearm/Butt blank, ${butt.name}`, amount: catalog.basePrice + butt.price },
     { label: `Forearm points, ${points.name.toLowerCase()}`, amount: pointCharge(points.count) },
@@ -1254,7 +1321,7 @@ function lineItems(current, standardRings) {
     items.push({ label: `${color.name} wrap color`, amount: color.price || 0 });
   }
   if (wrap.id === "none") {
-    const handle = find(catalog.woods, current.handleWood);
+    const handle = woodEntry(current.handleWood);
     items.push({
       label: `${handle.name} handle`,
       amount: handle.id === butt.id ? 0 : handle.price,
@@ -1328,7 +1395,7 @@ function renderPresets() {
 }
 
 function renderJointEnds() {
-  const butt = find(catalog.woods, state.butt);
+  const butt = woodEntry(state.butt);
   const items = catalog.jointEnds.map((item) => (
     item.id === "plain" ? Object.assign({}, item, { photo: butt.photo, fill: butt.fill }) : item
   ));
@@ -1336,7 +1403,7 @@ function renderJointEnds() {
 }
 
 function renderButtCaps() {
-  const capWood = find(catalog.woods, state.capWood);
+  const capWood = woodEntry(state.capWood);
   const items = catalog.buttCaps.map((item) => (
     item.id === "wood" ? Object.assign({}, item, { photo: capWood.photo, fill: capWood.fill }) : item
   ));
@@ -1344,7 +1411,11 @@ function renderButtCaps() {
 }
 
 function renderWoodPalette() {
-  const woods = catalog.woods.map((item) => Object.assign({}, item));
+  const woods = catalog.woods.map((item) => {
+    if (item.id !== "custom") return Object.assign({}, item);
+    const shade = find(catalog.woodShades, state.customWoodShade);
+    return Object.assign({}, item, { fill: shade.fill });
+  });
   for (const inlay of catalog.inlays) {
     if (!inlay.photo || woods.some((item) => item.id === inlay.id)) continue;
     woods.push(Object.assign({}, inlay));
@@ -1628,7 +1699,15 @@ function optionButton(group, item, showPrice) {
     });
     button.addEventListener("dragend", endWoodDrag);
     button.addEventListener("click", () => {
+      if (item.id === "custom" && !phoneLayout()) {
+        openCustomWoodPicker();
+        return;
+      }
       if (!phoneLayout()) return;
+      if (item.id === "custom" && selectedWood && selectedWood.id === item.id) {
+        openCustomWoodPicker();
+        return;
+      }
       selectedWood = selectedWood && selectedWood.id === item.id
         ? null
         : { group, id: item.id, name: item.name };
@@ -1730,7 +1809,12 @@ function paintSelection() {
   document.getElementById("veneer-order-note").hidden = veneersOff;
 
   const match = catalog.presets.find((preset) =>
-    STATE_KEYS.every((key) => preset.state[key] === state[key]));
+    STATE_KEYS.every((key) => {
+      if (key in preset.state) return preset.state[key] === state[key];
+      if (key === "customWoodShade") return state.customWoodShade === "golden";
+      if (key === "customWoodName") return !state.customWoodName;
+      return true;
+    }));
   document.querySelectorAll("[data-preset]").forEach((button) => {
     const on = match && button.dataset.preset === match.id;
     button.classList.toggle("is-selected", Boolean(on));
@@ -2363,7 +2447,7 @@ function radiusInches(x, layout, taper) {
 }
 
 function drawCue() {
-  const butt = find(catalog.woods, state.butt);
+  const butt = woodEntry(state.butt);
   const wrap = find(catalog.wraps, state.wrap);
   const color = wrap.colors.find((item) => item.id === state.wrapColor);
   const veneerIds = [1, 2, 3].slice(0, Number(state.veneers)).map((layer) => state[`veneer${layer}`]);
@@ -2377,8 +2461,8 @@ function drawCue() {
   const layout = cueLayout(state);
   woodLayout = layout;
   liveDecorativeSpecs = decorativeInlaySpecs(layout);
-  const handle = find(catalog.woods, state.handleWood);
-  const capWood = find(catalog.woods, state.capWood);
+  const handle = woodEntry(state.handleWood);
+  const capWood = woodEntry(state.capWood);
   const parts = { butt, wrap, color, handle, rings, joint, jointEnd: find(catalog.jointEnds, state.jointEnd), shaft, ferrule, tip, layout, cap: find(catalog.buttCaps, state.buttCap), capWood };
   document.getElementById("cue").setAttribute("aria-label", cueAriaLabel());
   document.getElementById("stage-caption").textContent = stageCaption();
@@ -2631,7 +2715,7 @@ function openButtRender() {
 function buildRenderScene() {
   const layout = cueLayout(state);
   woodLayout = layout;
-  const butt = find(catalog.woods, state.butt);
+  const butt = woodEntry(state.butt);
   const wrap = find(catalog.wraps, state.wrap);
   const veneerIds = [1, 2, 3].slice(0, Number(state.veneers)).map((layer) => state[`veneer${layer}`]);
   const points = find(catalog.points, state.points);
@@ -2640,7 +2724,7 @@ function buildRenderScene() {
     butt,
     wrap,
     color: wrap.colors.find((item) => item.id === state.wrapColor),
-    handle: find(catalog.woods, state.handleWood),
+    handle: woodEntry(state.handleWood),
     rings: find(catalog.rings, state.rings),
     joint: find(catalog.joints, state.joint),
     jointEnd: find(catalog.jointEnds, state.jointEnd),
@@ -2649,7 +2733,7 @@ function buildRenderScene() {
     tip: find(catalog.tips, state.tip),
     layout,
     cap: find(catalog.buttCaps, state.buttCap),
-    capWood: find(catalog.woods, state.capWood),
+    capWood: woodEntry(state.capWood),
   };
   const pointSpecs = [
     pointSpec(points, inlay, veneerIds, layout.aJoint1, layout.point1, layout.ring0 - 0.05, state.windowedPoints, state.bridgedVeneers),

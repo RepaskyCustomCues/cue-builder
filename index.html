@@ -6,7 +6,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Repasky Custom Cues Cue Forge</title>
   <script>document.title = "Repasky Custom Cues Cue Forge";</script>
-  <link rel="stylesheet" href="styles.css?v=48">
+  <link rel="stylesheet" href="styles.css?v=49">
 </head>
 <body>
   <header class="page-header">
@@ -322,6 +322,18 @@
     <button type="button" id="epoxy-done">Done</button>
   </dialog>
 
+  <dialog id="custom-wood-dialog">
+    <p class="epoxy-title">Custom wood</p>
+    <p class="contact-lead">Pick a shade for the drawing, then name the wood for the shop estimate. Custom wood adds $200.</p>
+    <label class="name-label" for="custom-wood-shade">Wood shade
+      <select id="custom-wood-shade"></select>
+    </label>
+    <label class="name-label" for="custom-wood-name">Wood name
+      <input id="custom-wood-name" maxlength="40" autocomplete="off" placeholder="Enter the wood name">
+    </label>
+    <button type="button" id="custom-wood-done">Done</button>
+  </dialog>
+
   <dialog id="contact-dialog">
     <form id="contact-form">
       <p class="epoxy-title">Contact</p>
@@ -353,11 +365,11 @@
     </div>
   </dialog>
 
-  <script src="catalog.js?v=21"></script>
+  <script src="catalog.js?v=22"></script>
   <script src="cue3d.js?v=43"></script>
   <script src="logo-mark.js?v=2"></script>
   <script src="html2pdf.bundle.min.js?v=2"></script>
-  <script src="app.js?v=140"></script>
+  <script src="app.js?v=141"></script>
   <script>document.title = "Repasky Custom Cues Cue Forge";</script>
 </body>
 </html>
