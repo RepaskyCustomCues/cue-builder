@@ -574,7 +574,7 @@ function paintWoodHint() {
   if (!hint) return;
   hint.textContent = phoneLayout()
     ? "Tap a wood, then tap the cue where it goes."
-    : "Every wood is here. Drag one onto the cue.";
+    : "Drag one onto the cue.";
 }
 
 function applyPhoneWoods() {
