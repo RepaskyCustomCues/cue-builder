@@ -90,7 +90,8 @@ const woodPixels = new Map();
 
 /* Each photo is 1.2 inches of grain along the cue and 0.32 inches around it,
    one-tenth the earlier mapping. The grain lines run left to right.
-   Mapping uses the cue's real circumference, so a thick butt shows more of the photo than the thin shaft. */
+   Mapping uses the cue's real circumference, so a thick butt shows more of the photo than the thin shaft.
+   Photo woods can stretch further via WOOD_MAP_SCALE so their finer detail matches the procedural woods. */
 const WOOD_ALONG_IN = 1.2;
 const WOOD_AROUND_IN = 0.32;
 const WOOD_FILES = [
@@ -101,14 +102,25 @@ const WOOD_FILES = [
   "woods/cocobolo.png",
   "woods/ebony.png",
   "woods/purpleheart.png",
-  "woods/golden-nanmu.png",
-  "woods/aboyna-burl.png",
-  "woods/thuya-burl.png",
-  "woods/zebrawood.png",
-  "woods/mahogany.png",
-  "woods/lacewood.png",
-  "woods/beeswing-narra.png",
+  "woods/golden-nanmu.png?v=4",
+  "woods/aboyna-burl.png?v=4",
+  "woods/thuya-burl.png?v=4",
+  "woods/zebrawood.png?v=4",
+  "woods/mahogany.png?v=4",
+  "woods/lacewood.png?v=4",
+  "woods/beeswing-narra.png?v=4",
 ];
+/* New woods keep tray photos, but the cue uses procedural grain at the same
+   along/around scale as the original woods so they look continuous and natural. */
+const WOOD_CUE_PROCEDURAL = new Set([
+  "woods/golden-nanmu.png?v=4",
+  "woods/aboyna-burl.png?v=4",
+  "woods/thuya-burl.png?v=4",
+  "woods/zebrawood.png?v=4",
+  "woods/mahogany.png?v=4",
+  "woods/lacewood.png?v=4",
+  "woods/beeswing-narra.png?v=4",
+]);
 const WOOD_STRIP = 128;
 const RING_WOOD_PHOTO = {
   maple: "woods/maple.png",
@@ -3336,16 +3348,16 @@ function photoFinish(rgb, x, angle, octaves) {
 }
 
 function photoWoodRgb(wood, x, angle, radius, octaves) {
+  let along = (x / WOOD_ALONG_IN) % 1;
+  if (along < 0) along += 1;
+  let around = (angle * Math.max(radius, 0.05)) / WOOD_AROUND_IN;
+  around %= 1;
+  if (around < 0) around += 1;
   const paint = wood && PHOTO_WOOD[wood.id];
-  if (paint) {
-    let along = (x / WOOD_ALONG_IN) % 1;
-    if (along < 0) along += 1;
-    let around = (angle * Math.max(radius, 0.05)) / WOOD_AROUND_IN;
-    around %= 1;
-    if (around < 0) around += 1;
-    return paint(along, around, octaves);
-  }
+  if (paint) return paint(along, around, octaves);
   if (wood && wood.photo) {
+    const procedural = proceduralWood(wood.photo, along, around);
+    if (procedural) return photoFinish(procedural, x, angle, octaves);
     const sampled = woodSample(wood.photo, x, angle, radius);
     if (sampled && sampled.rgb) return photoFinish(sampled.rgb, x, angle, octaves);
   }
@@ -3793,7 +3805,10 @@ function loadWoodPhotos() {
       try {
         tileCtx.drawImage(image, 0, 0);
         woodPixels.set(file, tileCtx.getImageData(0, 0, tile.width, tile.height));
-        ctx.drawImage(image, 0, index * WOOD_STRIP, 512, WOOD_STRIP);
+        /* Keep procedural grain in the cue atlas for new woods; tray still uses the photo. */
+        if (!WOOD_CUE_PROCEDURAL.has(file)) {
+          ctx.drawImage(image, 0, index * WOOD_STRIP, 512, WOOD_STRIP);
+        }
         copied += 1;
       } catch (error) {
         woodPixels.set(file, null);
@@ -3885,6 +3900,11 @@ function flat(rgb) {
 
 function paintWood(photo, fallback, grain, x, angle) {
   const radius = woodLayout ? radiusInches(x, woodLayout, state.taper) : JOINT_DIAMETER_IN / 2;
+  if (photo && WOOD_CUE_PROCEDURAL.has(photo)) {
+    const map = woodMap(photo, x, angle, radius);
+    const rgb = proceduralWood(photo, map.along, map.around);
+    if (rgb) return { rgb, uv: map.uv };
+  }
   const sampled = photo ? woodSample(photo, x, angle, radius) : null;
   if (sampled && sampled.rgb) return { rgb: sampled.rgb, uv: sampled.uv };
   if (sampled && sampled.uv[0] >= 0) return { rgb: hexToUnit(fallback), uv: sampled.uv };
@@ -3928,7 +3948,7 @@ function proceduralEyes(u, v, nx, ny, strength) {
 }
 
 function proceduralWood(photo, u, v) {
-  const id = (photo || "").replace(/^.*\//, "").replace(/\.png$/, "");
+  const id = (photo || "").replace(/^.*\//, "").replace(/\.png.*$/, "");
   if (id === "maple") return mixWood([236, 219, 186], [186, 156, 112], grainShade(u, v, 22, 0.42));
   if (id === "walnut") return mixWood([128, 84, 48], [62, 36, 20], grainShade(u, v, 16, 0.5));
   if (id === "cocobolo") return mixWood([156, 62, 40], [48, 18, 14], grainShade(u, v, 9, 0.62));
