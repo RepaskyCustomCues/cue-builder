@@ -3337,13 +3337,19 @@ function photoFinish(rgb, x, angle, octaves) {
 
 function photoWoodRgb(wood, x, angle, radius, octaves) {
   const paint = wood && PHOTO_WOOD[wood.id];
-  if (!paint) return hexToUnit(wood && wood.fill ? wood.fill : "#c4a574");
-  let along = (x / WOOD_ALONG_IN) % 1;
-  if (along < 0) along += 1;
-  let around = (angle * Math.max(radius, 0.05)) / WOOD_AROUND_IN;
-  around %= 1;
-  if (around < 0) around += 1;
-  return paint(along, around, octaves);
+  if (paint) {
+    let along = (x / WOOD_ALONG_IN) % 1;
+    if (along < 0) along += 1;
+    let around = (angle * Math.max(radius, 0.05)) / WOOD_AROUND_IN;
+    around %= 1;
+    if (around < 0) around += 1;
+    return paint(along, around, octaves);
+  }
+  if (wood && wood.photo) {
+    const sampled = woodSample(wood.photo, x, angle, radius);
+    if (sampled && sampled.rgb) return photoFinish(sampled.rgb, x, angle, octaves);
+  }
+  return hexToUnit(wood && wood.fill ? wood.fill : "#c4a574");
 }
 
 function photoHash(x, y) {
@@ -3767,6 +3773,11 @@ function loadWoodPhotos() {
   atlas.width = 512;
   atlas.height = WOOD_ATLAS_H;
   const ctx = atlas.getContext("2d");
+  /* Seed the canvas with the procedural bake so missing strips stay filled. */
+  const baked = bakeWoodAtlas();
+  const seed = ctx.createImageData(512, WOOD_ATLAS_H);
+  seed.data.set(baked);
+  ctx.putImageData(seed, 0, 0);
   const images = new Array(WOOD_FILES.length);
   const loaded = new Set();
   let copied = 0;
@@ -3790,14 +3801,18 @@ function loadWoodPhotos() {
       loaded.add(file);
       finish();
     };
-    image.onerror = finish;
+    image.onerror = () => {
+      loaded.add(file);
+      finish();
+    };
     image.src = file;
   });
   function finish() {
     remaining -= 1;
     if (remaining > 0) return;
-    if (loaded.size !== WOOD_FILES.length) return;
     woodsReady = copied === WOOD_FILES.length;
+    if (CueView.setAtlas) CueView.setAtlas(atlas);
+    else if (CueView.setWoodImages) CueView.setWoodImages(images);
     drawCue();
   }
 }
@@ -3891,6 +3906,27 @@ function mixWood(light, dark, shade) {
   return dark.map((channel, index) => (channel + (light[index] - channel) * t) / 255);
 }
 
+function proceduralEyes(u, v, nx, ny, strength) {
+  const su = u * nx;
+  const sv = v * ny;
+  const ix = Math.floor(su);
+  const iy = Math.floor(sv);
+  let nearest = 99;
+  for (let ox = -1; ox <= 1; ox += 1) {
+    for (let oy = -1; oy <= 1; oy += 1) {
+      const cx = ix + ox;
+      const cy = iy + oy;
+      const ex = cx + 0.3 + 0.4 * photoHash(photoMod(cx, nx), photoMod(cy, ny));
+      const ey = cy + 0.3 + 0.4 * photoHash(photoMod(cx, nx) + 7, photoMod(cy, ny) + 3);
+      const dx = (su - ex) * (12 / nx);
+      const dy = (sv - ey) * (3.2 / ny);
+      const d = dx * dx + dy * dy;
+      if (d < nearest) nearest = d;
+    }
+  }
+  return 1 - strength * Math.exp(-nearest / (0.09 * 0.09));
+}
+
 function proceduralWood(photo, u, v) {
   const id = (photo || "").replace(/^.*\//, "").replace(/\.png$/, "");
   if (id === "maple") return mixWood([236, 219, 186], [186, 156, 112], grainShade(u, v, 22, 0.42));
@@ -3898,6 +3934,30 @@ function proceduralWood(photo, u, v) {
   if (id === "cocobolo") return mixWood([156, 62, 40], [48, 18, 14], grainShade(u, v, 9, 0.62));
   if (id === "ebony") return mixWood([58, 50, 44], [18, 16, 14], grainShade(u, v, 14, 0.55));
   if (id === "purpleheart") return mixWood([142, 62, 118], [78, 32, 64], grainShade(u, v, 18, 0.4));
+  if (id === "golden-nanmu") return mixWood([232, 196, 120], [168, 122, 58], grainShade(u, v, 18, 0.38));
+  if (id === "zebrawood") return mixWood([220, 186, 120], [72, 42, 22], grainShade(u, v, 8, 0.72));
+  if (id === "mahogany") return mixWood([168, 84, 52], [92, 40, 24], grainShade(u, v, 16, 0.42));
+  if (id === "lacewood") {
+    let shade = grainShade(u, v, 14, 0.28);
+    shade *= proceduralEyes(u, v, 10, 5, 0.38);
+    return mixWood([214, 170, 112], [132, 78, 42], shade);
+  }
+  if (id === "beeswing-narra") {
+    let shade = grainShade(u, v, 16, 0.34);
+    const band = 0.5 + 0.5 * Math.sin((u * 18 + (photoFbm(u, v, 2, 3, 4) - 0.5) * 0.5) * Math.PI * 2);
+    shade *= 0.7 + 0.3 * band;
+    return mixWood([196, 96, 52], [110, 42, 24], shade);
+  }
+  if (id === "aboyna-burl") {
+    let shade = grainShade(u, v, 8, 0.32);
+    shade *= proceduralEyes(u, v, 8, 4, 0.5);
+    return mixWood([214, 132, 68], [96, 40, 20], shade);
+  }
+  if (id === "thuya-burl") {
+    let shade = grainShade(u, v, 9, 0.3);
+    shade *= proceduralEyes(u, v, 11, 5, 0.48);
+    return mixWood([205, 148, 88], [86, 46, 22], shade);
+  }
   if (id === "curly") {
     let shade = grainShade(u, v, 20, 0.34);
     const band = 0.5 + 0.5 * Math.sin((u * 14 + (photoFbm(u, v, 2, 3, 4) - 0.5) * 0.45) * Math.PI * 2);
@@ -3906,26 +3966,7 @@ function proceduralWood(photo, u, v) {
   }
   if (id === "birdseye") {
     let shade = grainShade(u, v, 18, 0.28);
-    const nx = 9;
-    const ny = 4;
-    const su = u * nx;
-    const sv = v * ny;
-    const ix = Math.floor(su);
-    const iy = Math.floor(sv);
-    let nearest = 99;
-    for (let ox = -1; ox <= 1; ox += 1) {
-      for (let oy = -1; oy <= 1; oy += 1) {
-        const cx = ix + ox;
-        const cy = iy + oy;
-        const ex = cx + 0.3 + 0.4 * photoHash(photoMod(cx, nx), photoMod(cy, ny));
-        const ey = cy + 0.3 + 0.4 * photoHash(photoMod(cx, nx) + 7, photoMod(cy, ny) + 3);
-        const dx = (su - ex) * (12 / nx);
-        const dy = (sv - ey) * (3.2 / ny);
-        const d = dx * dx + dy * dy;
-        if (d < nearest) nearest = d;
-      }
-    }
-    shade *= 1 - 0.42 * Math.exp(-nearest / (0.09 * 0.09));
+    shade *= proceduralEyes(u, v, 9, 4, 0.42);
     return mixWood([240, 224, 194], [176, 142, 96], shade);
   }
   return null;
