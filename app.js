@@ -1721,14 +1721,17 @@ function optionButton(group, item, showPrice) {
   const meta = document.createElement("span");
   meta.className = "swatch-meta";
   meta.append(name);
-  if (showPrice) {
+  const priceLabel = item.priceNote || (item.price ? `+${money(item.price)}` : "Included");
+  if (showPrice && group !== "palette") {
     const price = document.createElement("span");
     price.className = "swatch-price";
-    price.textContent = item.priceNote || (item.price ? `+${money(item.price)}` : "Included");
+    price.textContent = priceLabel;
     meta.append(price);
   }
   button.append(meta);
   if (group === "palette") {
+    button.title = priceLabel;
+    button.setAttribute("aria-label", `${item.name}, ${priceLabel}`);
     button.draggable = !phoneLayout();
     button.addEventListener("dragstart", (event) => {
       if (phoneLayout()) {
