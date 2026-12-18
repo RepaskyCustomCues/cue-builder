@@ -60,6 +60,8 @@ let jointEndRenderedFor = null;
 let lastItems = [];
 let woodsReady = false;
 let draggedWood = null;
+let customWoodSnapshot = null;
+let customWoodKeepOnClose = false;
 let selectedWood = null;
 let shaftShown = false;
 let woodLayout = null;
@@ -262,10 +264,18 @@ function init() {
   });
   document.getElementById("custom-wood-name").addEventListener("input", onCustomWoodName);
   document.getElementById("custom-wood-done").addEventListener("click", () => {
+    customWoodKeepOnClose = true;
+    document.getElementById("custom-wood-dialog").close();
+  });
+  document.getElementById("custom-wood-cancel").addEventListener("click", () => {
+    customWoodKeepOnClose = false;
     document.getElementById("custom-wood-dialog").close();
   });
   document.getElementById("custom-wood-dialog").addEventListener("close", () => {
-    finishCustomWood();
+    if (customWoodKeepOnClose) finishCustomWood();
+    else cancelCustomWood();
+    customWoodKeepOnClose = false;
+    customWoodSnapshot = null;
     commit();
   });
   window.addEventListener("pagehide", flushHashWrite);
@@ -436,6 +446,18 @@ function finishCustomWood() {
   if (name.value !== state.customWoodName) name.value = state.customWoodName;
 }
 
+function cancelCustomWood() {
+  if (!customWoodSnapshot) return;
+  state.customWoodShade = customWoodSnapshot.shade;
+  state.customWoodName = customWoodSnapshot.name;
+  renderWoodPalette();
+  lastItems = lineItems(state);
+  renderSpec(lastItems);
+  scheduleCuePaint();
+  scheduleHashWrite();
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+}
+
 function paintCustomWoodShades() {
   const mount = document.getElementById("custom-wood-shades");
   if (!mount) return;
@@ -456,6 +478,11 @@ function paintCustomWoodShades() {
 function openCustomWoodPicker() {
   const dialog = document.getElementById("custom-wood-dialog");
   const name = document.getElementById("custom-wood-name");
+  customWoodKeepOnClose = false;
+  customWoodSnapshot = {
+    shade: migrateCustomWoodShade(state.customWoodShade),
+    name: String(state.customWoodName || ""),
+  };
   paintCustomWoodShades();
   name.value = state.customWoodName || "";
   if (!dialog.open) dialog.showModal();

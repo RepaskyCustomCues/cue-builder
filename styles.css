@@ -1171,13 +1171,8 @@ select[data-choice]:disabled { opacity: 0.45; }
   outline-offset: 1px;
 }
 
-#custom-wood-done {
-  padding: 8px 12px;
-  border: 0;
-  background: var(--ink);
-  color: var(--paper);
-  font: inherit;
-  cursor: pointer;
+#custom-wood-dialog .contact-actions {
+  margin-top: 4px;
 }
 
 .epoxy-title {
