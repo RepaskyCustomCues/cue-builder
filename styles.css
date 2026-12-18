@@ -147,14 +147,14 @@ h1 {
 }
 
 .stage-model {
-  flex: 4 1 0;
+  flex: 3.2 1 0;
   min-height: 0;
   display: flex;
   flex-direction: column;
 }
 
 .stage-woods {
-  flex: 1 1 0;
+  flex: 1.45 1 0;
   min-height: 0;
   display: flex;
   flex-direction: column;
@@ -266,7 +266,12 @@ a.tool-link {
 }
 
 .swatches.wood-tray {
-  display: flex;
+  display: grid;
+  grid-template-columns: none;
+  grid-template-rows: repeat(2, minmax(0, 1fr));
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 4px;
   flex: 1 1 auto;
   min-width: 0;
   min-height: 0;
@@ -276,36 +281,41 @@ a.tool-link {
 
 .wood-tray .swatch {
   position: relative;
-  flex: 1 1 0;
-  justify-content: flex-end;
+  display: grid;
+  grid-template-rows: 2fr 1fr;
+  justify-content: stretch;
   align-items: stretch;
-  width: 0;
-  height: 100%;
+  width: auto;
+  height: auto;
   min-width: 0;
   min-height: 0;
   padding: 0;
   overflow: hidden;
   gap: 0;
-}
-
-.wood-tray .swatch::after {
-  content: "";
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  height: 58%;
-  background: linear-gradient(transparent, rgba(20, 14, 8, 0.78));
-  pointer-events: none;
+  border-radius: 2px;
 }
 
 .wood-tray .wood-photo {
-  position: absolute;
-  inset: 0;
-  width: auto;
-  height: auto;
+  position: relative;
+  grid-row: 1;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
   border: 0;
   border-radius: 0;
+  background-size: cover;
+  background-position: center;
+}
+
+.wood-tray .swatch-meta {
+  grid-row: 2;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 1px;
+  min-height: 0;
+  padding: 2px 5px 3px;
+  background: rgba(16, 12, 8, 0.72);
 }
 
 .wood-tray .swatch-name,
@@ -313,18 +323,22 @@ a.tool-link {
   position: relative;
   z-index: 1;
   color: #fff;
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.65);
+  text-shadow: none;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .wood-tray .swatch-name {
-  padding: 0 6px;
-  font-size: 0.72rem;
+  padding: 0;
+  font-size: 0.68rem;
   line-height: 1.15;
 }
 
 .wood-tray .swatch-price {
-  padding: 0 6px 5px;
-  font-size: 0.64rem;
+  padding: 0;
+  font-size: 0.6rem;
+  color: rgba(255, 244, 220, 0.88);
 }
 
 .stage-caption {
@@ -595,6 +609,13 @@ select[data-choice]:disabled { opacity: 0.45; }
   background-repeat: no-repeat;
   background-size: cover;
   background-position: center;
+}
+
+.swatch-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
 }
 
 .swatch-name,
@@ -1117,10 +1138,9 @@ select[data-choice]:disabled { opacity: 0.45; }
 }
 
 #custom-wood-dialog .name-label {
-  margin-bottom: 12px;
+  margin: 0 0 8px;
 }
 
-#custom-wood-dialog select,
 #custom-wood-dialog input {
   width: 100%;
   padding: 8px;
@@ -1128,6 +1148,27 @@ select[data-choice]:disabled { opacity: 0.45; }
   background: #fff;
   color: var(--ink);
   font: inherit;
+}
+
+.shade-swatches {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: 6px;
+  margin: 0 0 14px;
+}
+
+.shade-swatch {
+  aspect-ratio: 1;
+  width: 100%;
+  padding: 0;
+  border: 1px solid rgba(36, 28, 21, 0.35);
+  border-radius: 2px;
+  cursor: pointer;
+}
+
+.shade-swatch[aria-pressed="true"] {
+  outline: 2px solid var(--ink);
+  outline-offset: 1px;
 }
 
 #custom-wood-done {
@@ -1227,11 +1268,17 @@ select[data-choice]:disabled { opacity: 0.45; }
   .stage-woods { flex: none; height: auto; min-height: 0; overflow: hidden; }
   .wood-label { flex-direction: column; align-items: flex-start; gap: 2px; padding-bottom: 6px; }
   .wood-label .stage-caption { white-space: normal; overflow: visible; text-overflow: unset; }
-  .swatches.wood-tray { flex: none; height: 156px; min-height: 156px; overflow-x: auto; overflow-y: hidden; }
+  .swatches.wood-tray {
+    flex: none;
+    height: 168px;
+    min-height: 168px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    grid-auto-columns: 92px;
+  }
   .wood-tray .swatch {
-    flex: 0 0 104px;
-    width: 104px;
-    height: 156px;
+    width: auto;
+    height: auto;
   }
   .wood-tray .swatch.is-armed { box-shadow: inset 0 0 0 3px #fff; }
   .actions button { flex: 1 1 calc(50% - 8px); padding: 12px 10px; }

@@ -99,6 +99,13 @@ const WOOD_FILES = [
   "woods/cocobolo.png",
   "woods/ebony.png",
   "woods/purpleheart.png",
+  "woods/golden-nanmu.png",
+  "woods/aboyna-burl.png",
+  "woods/thuya-burl.png",
+  "woods/zebrawood.png",
+  "woods/mahogany.png",
+  "woods/lacewood.png",
+  "woods/beeswing-narra.png",
 ];
 const WOOD_STRIP = 128;
 const RING_WOOD_PHOTO = {
@@ -110,7 +117,7 @@ const RING_WOOD_PHOTO = {
   ebony: "woods/ebony.png",
   purpleheart: "woods/purpleheart.png",
 };
-const WOOD_ATLAS_H = 1024;
+const WOOD_ATLAS_H = 2048;
 
 const nameInput = document.getElementById("cue-name");
 const weightInput = document.getElementById("weight");
@@ -253,7 +260,6 @@ function init() {
     document.getElementById("epoxy-dialog").close();
     commit();
   });
-  document.getElementById("custom-wood-shade").addEventListener("change", onCustomWoodShade);
   document.getElementById("custom-wood-name").addEventListener("input", onCustomWoodName);
   document.getElementById("custom-wood-done").addEventListener("click", () => {
     document.getElementById("custom-wood-dialog").close();
@@ -393,8 +399,21 @@ function openEpoxyPicker() {
   }
 }
 
-function onCustomWoodShade(event) {
-  state.customWoodShade = keep(catalog.woodShades, event.target.value, "golden");
+function migrateCustomWoodShade(id) {
+  const aliases = {
+    "light-maple": "light",
+    amber: "honey",
+    "medium-brown": "medium",
+    "walnut-brown": "walnut",
+    olive: "medium",
+    grey: "medium",
+  };
+  return keep(catalog.woodShades, aliases[id] || id, "golden");
+}
+
+function onCustomWoodShade(shadeId) {
+  state.customWoodShade = migrateCustomWoodShade(shadeId);
+  paintCustomWoodShades();
   renderWoodPalette();
   lastItems = lineItems(state);
   renderSpec(lastItems);
@@ -411,24 +430,33 @@ function onCustomWoodName(event) {
 }
 
 function finishCustomWood() {
-  const shade = document.getElementById("custom-wood-shade");
   const name = document.getElementById("custom-wood-name");
-  state.customWoodShade = keep(catalog.woodShades, shade.value, "golden");
+  state.customWoodShade = migrateCustomWoodShade(state.customWoodShade);
   state.customWoodName = String(name.value || "").trim().slice(0, 40);
   if (name.value !== state.customWoodName) name.value = state.customWoodName;
 }
 
+function paintCustomWoodShades() {
+  const mount = document.getElementById("custom-wood-shades");
+  if (!mount) return;
+  mount.replaceChildren(...catalog.woodShades.map((item) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "shade-swatch";
+    button.dataset.shade = item.id;
+    button.title = item.name;
+    button.setAttribute("aria-label", item.name);
+    button.setAttribute("aria-pressed", item.id === state.customWoodShade ? "true" : "false");
+    button.style.background = item.fill;
+    button.addEventListener("click", () => onCustomWoodShade(item.id));
+    return button;
+  }));
+}
+
 function openCustomWoodPicker() {
   const dialog = document.getElementById("custom-wood-dialog");
-  const shade = document.getElementById("custom-wood-shade");
   const name = document.getElementById("custom-wood-name");
-  shade.replaceChildren(...catalog.woodShades.map((item) => {
-    const option = document.createElement("option");
-    option.value = item.id;
-    option.textContent = item.name;
-    return option;
-  }));
-  shade.value = state.customWoodShade;
+  paintCustomWoodShades();
   name.value = state.customWoodName || "";
   if (!dialog.open) dialog.showModal();
   name.focus();
@@ -1011,7 +1039,7 @@ function normalize(input) {
   next.buttCap = keep(catalog.buttCaps, next.buttCap, "wood");
   if (input.capWood == null || input.capWood === "") next.capWood = next.butt;
   next.capWood = keep(catalog.woods, next.capWood, next.butt);
-  next.customWoodShade = keep(catalog.woodShades, next.customWoodShade, "golden");
+  next.customWoodShade = migrateCustomWoodShade(next.customWoodShade);
   next.customWoodName = String(next.customWoodName || "").trim().slice(0, 40);
   next.buttRing = keep(catalog.rings, next.buttRing, "none");
   next.sleeveRing = keep(catalog.rings, next.sleeveRing, "none");
@@ -1679,13 +1707,27 @@ function optionButton(group, item, showPrice) {
     photo.className = "wood-photo";
     photo.style.backgroundImage = `url("${item.photo}")`;
     button.append(photo);
+  } else if (group === "palette" && swatchColor) {
+    const photo = document.createElement("span");
+    photo.className = "wood-photo";
+    photo.style.background = swatchColor;
+    button.append(photo);
   } else if (swatchColor) {
     const dot = document.createElement("span");
     dot.className = "dot";
     dot.style.background = swatchColor;
     button.append(dot);
   }
-  button.append(name);
+  const meta = document.createElement("span");
+  meta.className = "swatch-meta";
+  meta.append(name);
+  if (showPrice) {
+    const price = document.createElement("span");
+    price.className = "swatch-price";
+    price.textContent = item.priceNote || (item.price ? `+${money(item.price)}` : "Included");
+    meta.append(price);
+  }
+  button.append(meta);
   if (group === "palette") {
     button.draggable = !phoneLayout();
     button.addEventListener("dragstart", (event) => {
@@ -1716,12 +1758,6 @@ function optionButton(group, item, showPrice) {
         ? `Tap the cue where ${item.name} goes.`
         : stageCaption();
     });
-  }
-  if (showPrice) {
-    const price = document.createElement("span");
-    price.className = "swatch-price";
-    price.textContent = item.priceNote || (item.price ? `+${money(item.price)}` : "Included");
-    button.append(price);
   }
   return button;
 }

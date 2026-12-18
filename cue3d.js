@@ -1063,10 +1063,10 @@ function createCueView(target) {
     const next = gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D, next);
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 512, 1024, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 512, 2048, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
     images.forEach((image, index) => {
       if (!image || !image.width) return;
-      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, index * 64, gl.RGBA, gl.UNSIGNED_BYTE, image);
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, index * 128, gl.RGBA, gl.UNSIGNED_BYTE, image);
     });
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
@@ -1225,7 +1225,7 @@ void main() {
   if (vUv.x >= 0.0) {
     float strip = floor(vUv.y * 0.5 + 0.0001);
     float around = vUv.y - strip * 2.0;
-    float v = (strip * 128.0 + 0.5 + fract(around) * 127.0) / 1024.0;
+    float v = (strip * 128.0 + 0.5 + fract(around) * 127.0) / 2048.0;
     albedo = texture2D(uAtlas, vec2(vUv.x, v)).rgb;
   }
   vec3 n = normalize(vNormal);
