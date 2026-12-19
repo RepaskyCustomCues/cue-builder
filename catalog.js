@@ -30,6 +30,7 @@ window.CUE_CATALOG = {
     { id: "mahogany", name: "Mahogany", price: 50, fill: "#7a3b28", grain: "straight", photo: "woods/mahogany.png?v=4" },
     { id: "lacewood", name: "Lacewood", price: 80, fill: "#c48a52", grain: "eyes", photo: "woods/lacewood.png?v=4" },
     { id: "beeswing-narra", name: "Beeswing Narra", price: 115, fill: "#b45a32", grain: "curly", photo: "woods/beeswing-narra.png?v=4" },
+    { id: "tulipwood", name: "Tulipwood", price: 110, fill: "#c45a3a", grain: "streak", photo: "woods/tulipwood.png?v=1" },
     { id: "custom", name: "Custom", price: 200, fill: "#c4a574", grain: "straight" },
   ],
   /* Eight Custom wood shades, light to dark. The fill drives the drawing; the name is entered by the builder. */

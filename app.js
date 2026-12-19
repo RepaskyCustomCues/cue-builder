@@ -91,7 +91,7 @@ const woodPixels = new Map();
 /* Each photo is 1.2 inches of grain along the cue and 0.32 inches around it,
    one-tenth the earlier mapping. The grain lines run left to right.
    Mapping uses the cue's real circumference, so a thick butt shows more of the photo than the thin shaft.
-   Photo woods can stretch further via WOOD_MAP_SCALE so their finer detail matches the procedural woods. */
+   New woods keep tray photos; the cue atlas uses matching procedural grain. */
 const WOOD_ALONG_IN = 1.2;
 const WOOD_AROUND_IN = 0.32;
 const WOOD_FILES = [
@@ -109,6 +109,7 @@ const WOOD_FILES = [
   "woods/mahogany.png?v=4",
   "woods/lacewood.png?v=4",
   "woods/beeswing-narra.png?v=4",
+  "woods/tulipwood.png?v=1",
 ];
 /* New woods keep tray photos, but the cue uses procedural grain at the same
    along/around scale as the original woods so they look continuous and natural. */
@@ -120,6 +121,7 @@ const WOOD_CUE_PROCEDURAL = new Set([
   "woods/mahogany.png?v=4",
   "woods/lacewood.png?v=4",
   "woods/beeswing-narra.png?v=4",
+  "woods/tulipwood.png?v=1",
 ]);
 const WOOD_STRIP = 128;
 const RING_WOOD_PHOTO = {
@@ -3956,6 +3958,7 @@ function proceduralWood(photo, u, v) {
   if (id === "purpleheart") return mixWood([142, 62, 118], [78, 32, 64], grainShade(u, v, 18, 0.4));
   if (id === "golden-nanmu") return mixWood([232, 196, 120], [168, 122, 58], grainShade(u, v, 18, 0.38));
   if (id === "zebrawood") return mixWood([220, 186, 120], [72, 42, 22], grainShade(u, v, 8, 0.72));
+  if (id === "tulipwood") return mixWood([232, 140, 110], [140, 48, 36], grainShade(u, v, 10, 0.58));
   if (id === "mahogany") return mixWood([168, 84, 52], [92, 40, 24], grainShade(u, v, 16, 0.42));
   if (id === "lacewood") {
     let shade = grainShade(u, v, 14, 0.28);
