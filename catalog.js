@@ -157,6 +157,8 @@ window.CUE_CATALOG = {
     { id: "rose-pink", name: "Rose Pink", fill: "#f970be" },
     { id: "medium-brown", name: "Medium Brown", fill: "#78411f" },
   ],
+  /* Point and sleeve-inlay materials. Matching ids in woods can be dropped onto points.
+     price is the point-material surcharge, not the blank wood price. */
   inlays: [
     { id: "maple", name: "Maple", price: 0, fill: "#f3e6c8", grain: "straight", photo: "woods/maple.png" },
     { id: "curly", name: "Curly maple", price: 40, fill: "#e4cf9e", grain: "curly", photo: "woods/curly.png" },
@@ -165,6 +167,15 @@ window.CUE_CATALOG = {
     { id: "cocobolo", name: "Cocobolo", price: 35, fill: "#7a2e22", grain: "streak", photo: "woods/cocobolo.png" },
     { id: "ebony", name: "Ebony", price: 40, fill: "#221c19", grain: "straight", photo: "woods/ebony.png" },
     { id: "purpleheart", name: "Purpleheart", price: 45, fill: "#6d3a62", grain: "straight", photo: "woods/purpleheart.png" },
+    { id: "golden-nanmu", name: "Golden Nanmu", price: 40, fill: "#d2ad62", grain: "straight", photo: "woods/golden-nanmu.png?v=4" },
+    { id: "aboyna-burl", name: "Aboyna Burl", price: 70, fill: "#a85a28", grain: "eyes", photo: "woods/aboyna-burl.png?v=4" },
+    { id: "thuya-burl", name: "Thuya Burl", price: 65, fill: "#8f5a2e", grain: "eyes", photo: "woods/thuya-burl.png?v=4" },
+    { id: "zebrawood", name: "Zebrawood", price: 40, fill: "#c9a36a", grain: "streak", photo: "woods/zebrawood.png?v=4" },
+    { id: "mahogany", name: "Mahogany", price: 30, fill: "#7a3b28", grain: "straight", photo: "woods/mahogany.png?v=4" },
+    { id: "lacewood", name: "Lacewood", price: 40, fill: "#c48a52", grain: "eyes", photo: "woods/lacewood.png?v=4" },
+    { id: "beeswing-narra", name: "Beeswing Narra", price: 50, fill: "#b45a32", grain: "curly", photo: "woods/beeswing-narra.png?v=4" },
+    { id: "tulipwood", name: "Tulipwood", price: 45, fill: "#c45a3a", grain: "streak", photo: "woods/tulipwood.png?v=1" },
+    { id: "custom", name: "Custom", price: 75, fill: "#c4a574", grain: "straight" },
     { id: "tan-juma", name: "Tan Juma", price: 25, fill: "#c4a36a" },
     { id: "black-juma", name: "Black Juma", price: 25, fill: "#1a1816" },
     { id: "epoxy", name: "Epoxy", price: 45, fill: "#3e8f86" },

@@ -512,6 +512,25 @@ function woodEntry(id) {
   return Object.assign({}, wood, { name, fill: shade.fill });
 }
 
+/* Point and sleeve-inlay fill. Woods from the tray and specialty inlays both work. */
+function pointMaterial(id) {
+  const inlay = catalog.inlays.find((item) => item.id === id);
+  if (inlay) {
+    if (inlay.id === "custom" && catalog.woods.some((item) => item.id === "custom")) {
+      return Object.assign({}, inlay, woodEntry("custom"));
+    }
+    return inlay;
+  }
+  if (catalog.woods.some((item) => item.id === id)) return woodEntry(id);
+  return find(catalog.inlays, "ebony");
+}
+
+function keepPointWood(id) {
+  if (catalog.inlays.some((item) => item.id === id)) return id;
+  if (catalog.woods.some((item) => item.id === id)) return id;
+  return "ebony";
+}
+
 function readHex(value) {
   const hex = String(value || "").trim();
   return /^#[0-9a-fA-F]{6}$/.test(hex) ? hex.toLowerCase() : "#3e8f86";
@@ -664,7 +683,8 @@ function woodPlace(wood, x) {
   const inlay = catalog.inlays.some((item) => item.id === wood.id);
   const onSleevePoints = region === "sleeve" && sleeveDecoratedAt(x, layout);
   const onForearmPoints = region === "forearm" && x <= layout.point1;
-  if ((onSleevePoints || onForearmPoints) && inlay) {
+  /* Tray woods and specialty inlays both change point material when dropped on the points. */
+  if ((onSleevePoints || onForearmPoints) && (inlay || buttWood)) {
     return {
       apply() {
         state.pointWood = wood.id;
@@ -1103,7 +1123,7 @@ function normalize(input) {
   if (askedForRectangles) next.sleevePoints = "rectangles";
   else next.sleevePoints = (askedForButtPoints || (buttHadPoints && next.points !== "none")) ? next.points : "none";
   next.aJointRing = keep(catalog.rings, next.aJointRing, "none");
-  next.pointWood = keep(catalog.inlays, next.pointWood, "ebony");
+  next.pointWood = keepPointWood(next.pointWood);
   next.sleevePointWood = next.pointWood;
   next.epoxyColor = readHex(next.epoxyColor);
   next.pointReach = readPointReach(next.pointReach);
@@ -1310,7 +1330,7 @@ function lineItems(current, standardRings) {
   const wrap = find(catalog.wraps, current.wrap);
   const color = wrap.colors.find((item) => item.id === current.wrapColor);
   const points = find(catalog.points, current.points);
-  const inlay = find(catalog.inlays, current.pointWood);
+  const inlay = pointMaterial(current.pointWood);
   const veneers = find(catalog.veneerCounts, current.veneers);
   const rings = find(catalog.rings, current.rings);
   const aJoint = find(catalog.rings, current.aJointRing);
@@ -1581,7 +1601,7 @@ function fillChoice(group) {
     return option;
   }));
   if (group === "pointWood" && !spec.items.some((item) => item.id === state.pointWood)) {
-    const current = find(catalog.inlays, state.pointWood) || find(catalog.woods, state.pointWood);
+    const current = pointMaterial(state.pointWood);
     if (current) {
       const option = document.createElement("option");
       option.value = current.id;
@@ -2532,7 +2552,7 @@ function drawCue() {
   const color = wrap.colors.find((item) => item.id === state.wrapColor);
   const veneerIds = [1, 2, 3].slice(0, Number(state.veneers)).map((layer) => state[`veneer${layer}`]);
   const points = find(catalog.points, state.points);
-  const inlay = find(catalog.inlays, state.pointWood);
+  const inlay = pointMaterial(state.pointWood);
   const rings = find(catalog.rings, state.rings);
   const joint = find(catalog.joints, state.joint);
   const shaft = find(catalog.shafts, state.shaft);
@@ -2799,7 +2819,7 @@ function buildRenderScene() {
   const wrap = find(catalog.wraps, state.wrap);
   const veneerIds = [1, 2, 3].slice(0, Number(state.veneers)).map((layer) => state[`veneer${layer}`]);
   const points = find(catalog.points, state.points);
-  const inlay = find(catalog.inlays, state.pointWood);
+  const inlay = pointMaterial(state.pointWood);
   const parts = {
     butt,
     wrap,
