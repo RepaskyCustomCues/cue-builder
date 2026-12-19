@@ -132,6 +132,16 @@ const RING_WOOD_PHOTO = {
   cocobolo: "woods/cocobolo.png",
   ebony: "woods/ebony.png",
   purpleheart: "woods/purpleheart.png",
+  "golden-nanmu": "woods/golden-nanmu.png?v=4",
+  "aboyna-burl": "woods/aboyna-burl.png?v=4",
+  "thuya-burl": "woods/thuya-burl.png?v=4",
+  zebrawood: "woods/zebrawood.png?v=4",
+  mahogany: "woods/mahogany.png?v=4",
+  lacewood: "woods/lacewood.png?v=4",
+  "beeswing-narra": "woods/beeswing-narra.png?v=4",
+  tulipwood: "woods/tulipwood.png?v=1",
+  bocote: "woods/bocote.png",
+  padauk: "woods/padauk.png",
 };
 const WOOD_ATLAS_H = 2048;
 
